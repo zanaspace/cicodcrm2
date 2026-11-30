@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Partner · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/partner-actions.js"></script>
+  <script src="../assets/js/shared/growth-stages.js"></script>
+</head>
+<!-- Next.js: src/app/crm/growth/partners/[id]/page.tsx -> components/PartnerView.tsx + partnerActions.tsx + earnings.ts  (route "/crm/growth/partners/[id]") -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/growth/partners/[id]">
+  <div id="page" class="max-w-[1600px] w-full mx-auto flex flex-col gap-6"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var ui = CRM.ui, cn = CRM.cn, esc = CRM.esc;
+      var G = CRM.lib("mock/growth"), F = CRM.lib("format"), CU = CRM.lib("mock/customers");
+      var PA = CRM.partnerActions, ST = CRM.growthStages;
+      var id = CRM.routeParams.id;
+      var action = null;
+
+      function getPartner() { return G.partnersStore.get().find(function (p) { return p.id === id; }); }
+
+      function panelHead(title, icon) {
+        return '<div class="px-6 py-4 border-b border-[var(--border)] bg-[var(--background)]"><h3 class="text-[0.95rem] font-heading font-bold m-0 flex items-center gap-2">' + (icon ? CRM.icon(icon, "w-4 h-4 text-[var(--primary)]") : "") + esc(title) + "</h3></div>";
+      }
+      function section(title, icon, bodyHtml) {
+        return '<section class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">' + panelHead(title, icon) + '<div class="p-6">' + bodyHtml + "</div></section>";
+      }
+
+      function openAction(a) { action = a; openDialog(); }
+      function openDialog() {
+        var p = getPartner();
+        if (!p || !action) return;
+        PA.dialog(p, action, function () { action = null; render(); }).then(function () { render(); });
+      }
+
+      function render() {
+        var p = getPartner();
+        if (!p) {
+          CRM.render(root, '<div class="flex flex-col items-center justify-center text-center gap-3 py-24 border border-dashed border-[var(--border)] rounded-xl bg-[var(--card)]">' +
+            '<div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center">' + CRM.icon("SearchX", "w-5 h-5 text-[var(--primary)]") + "</div>" +
+            '<p class="font-heading font-bold text-[1.1rem] m-0">No partner “' + esc(id) + "”</p>" +
+            '<a href="' + CRM.href("/crm/growth/partners") + '">' + ui.button("Back to partners", { variant: "outline" }) + "</a></div>");
+          return;
+        }
+
+        var plans = G.plansStore.get();
+        var e = G.partnerEarnings(p, plans);
+        var customers = CU.customersStore.get();
+        var referred = customers.filter(function (c) { return p.referred.indexOf(c.cicod) >= 0; });
+        var theirLeads = G.leadsStore.get().filter(function (l) { return l.partnerId === p.id; });
+        var menu = PA.menu(p, openAction);
+        var primary = menu.find(function (m) { return !m.danger; });
+        var dangers = menu.filter(function (m) { return m.danger; });
+
+        var out = '<div class="flex items-start justify-between gap-6"><div class="min-w-0">' +
+          '<a href="' + CRM.href("/crm/growth/partners") + '" class="inline-flex items-center gap-1.5 text-[0.85rem] font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)] mb-2">' + CRM.icon("ArrowLeft", "w-4 h-4") + " Partners</a>" +
+          '<h1 class="text-2xl font-heading font-extrabold m-0 flex items-center gap-3 flex-wrap">' + esc(p.name) + ui.statusBadge(PA.PARTNER_BADGE[p.status], p.status === "Pending" ? "Pending verification" : p.status) + "</h1>" +
+          '<p class="text-[0.88rem] text-[var(--muted-foreground)] mt-1.5 mb-0">' + esc(G.PARTNER_TYPE_LABEL[p.type] + " · " + (p.state || "State not set") + " · joined " + F.formatDate(p.joinedAt)) + "</p></div>" +
+          '<div class="flex items-center gap-3 shrink-0 pt-7">' +
+          (primary ? ui.button((primary.icon ? CRM.icon(primary.icon, "w-4 h-4 mr-2") : "") + esc(primary.label), { attrs: 'data-action="' + 0 + '"' }) : "") +
+          (dangers.length ? ui.rowActionsTrigger("data-more", "More partner actions", "w-10 h-10") : "") +
+          "</div></div>";
+
+        if (p.status === "Pending") {
+          out += ui.alert({ tone: "warning", title: "Waiting for verification", body: esc(p.documents.length ? "Check the " + p.documents.length + " document" + (p.documents.length === 1 ? "" : "s") + " below, then verify or reject." : "No documents uploaded yet. Ask the partner for an ID (ICE) or CAC certificate (company) before verifying.") });
+        }
+
+        var kpis = [
+          { label: p.type === "Delivery partner" ? "Deliveries" : "Referred customers", value: p.type === "Delivery partner" ? String(p.deliveries) : String(referred.length), sub: p.type === "Delivery partner" ? "this month" : theirLeads.length + " open or won leads" },
+          { label: "Business referred", value: F.formatMoney(e.monthly) + "/mo", sub: "current monthly value" },
+          { label: "Earned, last 30 days", value: F.formatMoney(e.earned), sub: e.plan ? G.describeCommission(e.plan) : "No plan" },
+          { label: "Payout account", value: p.bank ? p.bank + " ••" + p.accountLast4 : "Not added", sub: p.bank ? "verified on file" : "needed before payout" },
+        ];
+        out += '<div class="grid grid-cols-4 bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm divide-x divide-[var(--border)]">';
+        kpis.forEach(function (k) {
+          out += '<div class="px-5 py-4 min-w-0"><div class="text-[0.75rem] font-bold text-[var(--muted-foreground)] uppercase tracking-wider">' + esc(k.label) + '</div>' +
+            '<div class="mt-1 font-heading font-bold text-[1.05rem] truncate">' + esc(k.value) + '</div>' +
+            '<div class="text-[0.8rem] text-[var(--muted-foreground)] truncate">' + esc(k.sub) + "</div></div>";
+        });
+        out += "</div>";
+
+        /* Referred customers / deliveries */
+        var refBody;
+        if (p.type === "Delivery partner") {
+          refBody = '<p class="m-0 text-[0.88rem] text-[var(--muted-foreground)]">' + p.deliveries + ' completed deliveries this month. Delivery records come from the order system.</p>';
+        } else if (referred.length === 0) {
+          refBody = '<p class="m-0 text-[0.88rem] text-[var(--muted-foreground)]">No customers referred yet.</p>';
+        } else {
+          refBody = '<ul class="divide-y divide-[var(--border)] -my-2 list-none p-0 m-0">' + referred.map(function (c) {
+            var h = CU.getHealth(c);
+            return '<li><a href="' + CRM.href("/crm/customer-mgt/customers/" + c.cicod) + '" class="flex items-center justify-between gap-4 py-3 hover:text-[var(--primary)]">' +
+              '<div class="min-w-0"><div class="font-semibold">' + esc(c.company) + '</div><div class="text-[0.8rem] text-[var(--muted-foreground)]">' + esc(CU.subscriptionLabel(c.subscription).name + " · #" + c.cicod) + "</div></div>" +
+              ui.statusBadge(h.id, h.label) + "</a></li>";
+          }).join("") + "</ul>";
+        }
+        if (theirLeads.length > 0) {
+          refBody += '<div class="mt-5 pt-4 border-t border-[var(--border)]"><div class="text-[0.75rem] font-bold text-[var(--muted-foreground)] uppercase tracking-wider mb-2">Leads from this partner</div>' +
+            theirLeads.map(function (l) { return '<a href="' + CRM.href("/crm/growth/leads/" + l.id) + '" class="flex items-center justify-between py-1.5 text-[0.88rem] hover:text-[var(--primary)]"><span>' + esc(l.company) + "</span>" + ST.stageBadge(l.stage) + "</a>"; }).join("") + "</div>";
+        }
+
+        /* Commission */
+        var comBody;
+        if (!e.plan) {
+          comBody = '<p class="m-0 text-[0.88rem]">No commission plan for this partner type.</p>';
+        } else {
+          comBody = '<p class="m-0 text-[0.9rem]"><b>' + esc(e.plan.name) + "</b>: " + esc(G.describeCommission(e.plan)) + ".</p>" +
+            '<p class="m-0 mt-1 text-[0.82rem] text-[var(--muted-foreground)]">' + esc(G.commissionExample(e.plan)) + "</p>";
+          if (e.plan.unit === "percent") {
+            comBody += '<table class="w-full mt-4 text-[0.85rem]"><thead><tr class="text-left text-[0.72rem] uppercase tracking-wider text-[var(--muted-foreground)]"><th class="py-2">Payment</th><th class="py-2 text-right">Amount</th><th class="py-2 text-right">Commission</th></tr></thead><tbody>';
+            if (e.paid.length === 0) {
+              comBody += '<tr><td colspan="3" class="py-3 text-[var(--muted-foreground)]">No payments from referred customers in the last 30 days.</td></tr>';
+            } else {
+              e.paid.forEach(function (x) {
+                var cust = customers.find(function (c) { return c.cicod === x.cicod; });
+                comBody += '<tr class="border-t border-[var(--border)]"><td class="py-2">' + esc((cust ? cust.company : "")) + ' <span class="font-mono text-[var(--muted-foreground)]">' + esc(x.invoiceNo) + '</span></td>' +
+                  '<td class="py-2 text-right font-mono">' + esc(F.formatMoney(x.amount)) + '</td>' +
+                  '<td class="py-2 text-right font-mono">' + esc(F.formatMoney(Math.round(x.amount * e.plan.value) / 100)) + "</td></tr>";
+              });
+            }
+            comBody += '<tr class="border-t-2 border-[var(--border)] font-semibold"><td class="py-2">Total</td><td class="py-2 text-right font-mono">' + esc(F.formatMoney(e.paidTotal)) + '</td><td class="py-2 text-right font-mono">' + esc(F.formatMoney(e.earned)) + "</td></tr>";
+            comBody += "</tbody></table>";
+          }
+          comBody += '<a href="' + CRM.href("/crm/growth/commission") + '" class="inline-block mt-4 text-[0.82rem] font-semibold text-[var(--primary)]">View commission plans</a>';
+        }
+
+        out += '<div class="grid grid-cols-3 gap-6 items-start"><div class="col-span-2 flex flex-col gap-6">' +
+          section(p.type === "Delivery partner" ? "Deliveries" : "Referred customers", "Users", refBody) +
+          section("Commission, last 30 days", "Coins", comBody) +
+          "</div>";
+
+        /* Business information / Documents / History */
+        out += '<div class="col-span-1 flex flex-col gap-6">' +
+          section("Business information", "Building2",
+            '<dl class="grid grid-cols-[90px_1fr] gap-y-2.5 text-[0.88rem] m-0">' +
+            '<dt class="text-[var(--muted-foreground)]">Email</dt><dd class="m-0 truncate">' + esc(p.email) + "</dd>" +
+            '<dt class="text-[var(--muted-foreground)]">Phone</dt><dd class="m-0">' + esc(p.phone ? F.formatPhone(p.phone) : "—") + "</dd>" +
+            '<dt class="text-[var(--muted-foreground)]">State</dt><dd class="m-0">' + esc(p.state || "—") + "</dd>" +
+            '<dt class="text-[var(--muted-foreground)]">Bank</dt><dd class="m-0">' + esc(p.bank ? p.bank + " ••" + p.accountLast4 : "—") + "</dd></dl>") +
+          section("Documents", "FileText",
+            p.documents.length === 0 ? '<p class="m-0 text-[0.88rem] text-[var(--muted-foreground)]">No documents uploaded.</p>' :
+            '<ul class="flex flex-col gap-2 list-none p-0 m-0">' + p.documents.map(function (d) {
+              return '<li class="flex items-center gap-3 p-3 rounded-lg border border-[var(--border)]">' + CRM.icon("FileText", "w-4 h-4 text-[var(--muted-foreground)]") +
+                '<span class="flex-1 min-w-0"><span class="block text-[0.85rem] font-medium truncate">' + esc(d.name) + '</span><span class="text-[0.75rem] text-[var(--muted-foreground)]">' + esc(d.kind) + "</span></span>" +
+                (p.status === "Verified" ? CRM.icon("BadgeCheck", "w-4 h-4 text-[var(--success)]") : "") + "</li>";
+            }).join("") + "</ul>") +
+          section("History", null,
+            '<ol class="flex flex-col gap-3 list-none p-0 m-0">' + p.activity.map(function (a, i) {
+              return '<li class="' + cn("text-[0.85rem]", i > 0 && "pt-3 border-t border-[var(--border)]") + '"><div class="font-medium">' + esc(a.title) + '</div><div class="text-[0.75rem] text-[var(--muted-foreground)]">' + esc(F.formatDate(a.at) + " · " + a.by) + "</div></li>";
+            }).join("") + "</ol>") +
+          "</div></div>";
+
+        CRM.render(root, out);
+
+        // The primary action button's onSelect is bound after render (menu rebuilds each render, so index 0 is current).
+        var btn = root.querySelector('[data-action="0"]');
+        if (btn && primary) btn.addEventListener("click", primary.onSelect);
+      }
+
+      root.addEventListener("click", function (e) {
+        var t;
+        if ((t = e.target.closest("[data-more]"))) {
+          var p = getPartner();
+          ui.rowActions(t, PA.menu(p, openAction).filter(function (m) { return m.danger; }));
+          return;
+        }
+      });
+
+      CRM.watch([G.partnersStore, G.plansStore, G.leadsStore], render);
+    });
+  </script>
+</body>
+</html>

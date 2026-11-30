@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Commission plans · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+</head>
+<!-- Next.js: src/app/crm/growth/commission/page.tsx -> components/CommissionView.tsx + earnings.ts  (route "/crm/growth/commission") -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/growth/commission">
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var ui = CRM.ui, cn = CRM.cn, esc = CRM.esc;
+      var G = CRM.lib("mock/growth"), F = CRM.lib("format");
+      var inputClass = "w-full h-10 px-3 rounded-md border-[1.5px] border-[var(--input)] bg-[var(--background)] text-[0.9rem] focus:outline-none focus:border-[var(--ring)]";
+      var UNITS = Object.keys(G.UNIT_LABEL);
+
+      function planCard(plan) {
+        var onPlan = G.partnersStore.get().filter(function (p) { return p.type === plan.partnerType && p.status === "Verified"; });
+        var plans = G.plansStore.get();
+        var earned = onPlan.reduce(function (t, p) { return t + G.partnerEarnings(p, plans).earned; }, 0);
+        return '<section class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-6 flex flex-col gap-4">' +
+          '<div class="flex items-start justify-between gap-3"><div>' +
+          '<div class="font-heading font-extrabold text-[1.05rem]">' + esc(plan.name) + '</div>' +
+          '<div class="text-[0.8rem] text-[var(--muted-foreground)]">For ' + esc(G.PARTNER_TYPE_LABEL[plan.partnerType]) + 's</div></div>' +
+          ui.button(CRM.icon("Pencil", "w-3.5 h-3.5 mr-1.5") + " Edit", { variant: "outline", size: "sm", attrs: 'data-edit="' + esc(plan.id) + '"' }) +
+          "</div>" +
+          '<div class="rounded-lg bg-[var(--accent)] p-4"><div class="font-heading font-extrabold text-[1.3rem] text-[var(--foreground)]">' +
+          (plan.unit === "percent" ? esc(String(plan.value)) + "%" : esc(F.formatMoney(plan.value))) + "</div>" +
+          '<div class="text-[0.85rem]">' + esc(G.describeCommission(plan)) + "</div></div>" +
+          '<p class="m-0 text-[0.82rem] text-[var(--muted-foreground)] flex gap-1.5">' + CRM.icon("Info", "w-4 h-4 shrink-0") + " " + esc(G.commissionExample(plan)) + "</p>" +
+          '<div class="pt-3 border-t border-[var(--border)] grid grid-cols-2 text-[0.82rem]">' +
+          '<span><b class="font-heading text-[0.95rem]">' + onPlan.length + '</b> <span class="text-[var(--muted-foreground)]">verified partners</span></span>' +
+          '<span><b class="font-heading text-[0.95rem]">' + esc(F.formatMoney(earned)) + '</b> <span class="text-[var(--muted-foreground)]">earned, last 30 days</span></span>' +
+          "</div>" +
+          '<div class="text-[0.75rem] text-[var(--muted-foreground)]">Updated ' + esc(F.formatDate(plan.updatedAt)) + " by " + esc(plan.updatedBy) + "</div>" +
+          "</section>";
+      }
+
+      /* ---------------- Edit plan dialog (EditPlanModal / EditPlanForm) ---------------- */
+      function showEdit(plan, unit, value) {
+        var m = ui.modal({ title: "Edit " + plan.name, maxWidth: "max-w-lg", footer: null });
+        function paint() {
+          var n = Number(value);
+          var ok = n > 0 && (unit !== "percent" || n <= 50);
+          var draft = { unit: unit, value: n };
+          var unchanged = unit === plan.unit && n === plan.value;
+          m.setBody(
+            '<div class="flex flex-col gap-5">' +
+            '<label class="flex flex-col gap-1.5"><span class="text-[0.85rem] font-bold">How is it paid?</span>' +
+            ui.select({ options: UNITS.map(function (u) { return G.UNIT_LABEL[u]; }), value: G.UNIT_LABEL[unit], ariaLabel: "Commission unit", name: "unit" }) + "</label>" +
+            '<label class="flex flex-col gap-1.5"><span class="text-[0.85rem] font-bold">' + (unit === "percent" ? "Percent" : "Amount (₦)") + '</span>' +
+            '<div class="flex items-center"><input data-value inputmode="decimal" class="' + inputClass + ' font-mono" value="' + esc(value) + '" />' +
+            (unit === "percent" ? '<span class="ml-2 font-semibold">%</span>' : "") + "</div>" +
+            (!ok ? '<span role="alert" class="text-[0.78rem] text-[var(--destructive)]">' + (unit === "percent" ? "Enter a percent between 0 and 50" : "Enter an amount above 0") + "</span>" : "") +
+            "</label>" +
+            (ok ? '<div class="rounded-lg bg-[var(--accent)] p-4 text-[0.85rem]"><b>' + esc(G.describeCommission(draft)) + '</b><div class="text-[var(--muted-foreground)] mt-1">' + esc(G.commissionExample(draft)) + "</div></div>" : "") +
+            '<div class="-mx-6 -mb-6 px-6 py-5 border-t border-[var(--border)] bg-[var(--background)] rounded-b-2xl flex justify-end gap-3">' +
+            '<button type="button" data-cancel class="' + ui.btnClass("outline") + '">Cancel</button>' +
+            '<button type="button" data-save' + (!ok || unchanged ? " disabled" : "") + ' class="' + ui.btnClass() + '">' + CRM.icon("Coins", "w-4 h-4 mr-2") + " Save plan</button>" +
+            "</div></div>"
+          );
+        }
+        paint();
+        m.body.addEventListener("input", function (e) { if (e.target.hasAttribute("data-value")) { value = e.target.value; paint(); } });
+        m.body.addEventListener("crm:select", function (e) {
+          if (e.detail.name === "unit") { unit = UNITS.find(function (u) { return G.UNIT_LABEL[u] === e.detail.value; }) || unit; paint(); }
+        });
+        m.body.addEventListener("click", function (e) {
+          if (e.target.closest("[data-cancel]")) { m.close(); return; }
+          if (e.target.closest("[data-save]")) {
+            var draft = { unit: unit, value: Number(value) };
+            m.close();
+            confirmPlanChange(plan, draft);
+          }
+        });
+      }
+
+      function confirmPlanChange(plan, draft) {
+        var onPlan = G.partnersStore.get().filter(function (p) { return p.type === plan.partnerType && p.status === "Verified"; }).length;
+        ui.confirm({
+          icon: "Coins",
+          title: "Change what partners earn?",
+          description: "The new rate applies to payments from today. Earlier payouts don’t change.",
+          impact: [
+            onPlan + " verified " + G.PARTNER_TYPE_LABEL[plan.partnerType].toLowerCase() + "s are on this plan",
+            "From: " + G.describeCommission(plan),
+            "To: " + G.describeCommission(draft),
+          ],
+          confirmLabel: "Save plan",
+        }).then(function (r) {
+          if (r) {
+            G.updateCommissionPlan(plan.id, draft);
+            CRM.toast.success("Commission plan updated");
+            render();
+          } else {
+            showEdit(plan, draft.unit, String(draft.value));
+          }
+        });
+      }
+
+      function render() {
+        var plans = G.plansStore.get();
+        var out = ui.pageHeader("Commission plans", "What each type of partner earns. Every value shows its unit and a worked example.");
+        out += ui.alert({ tone: "info", title: "Units are now explicit", cls: "mb-6", body: "The old CRM stored “PERCENT 0.3” with no unit. Here each plan says exactly what the number means, so payouts can be checked." });
+        if (plans.length === 0) {
+          out += '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-16 text-center text-[var(--muted-foreground)]">No commission plans yet</div>';
+        } else {
+          out += '<div class="grid gap-4" style="grid-template-columns: repeat(auto-fill, minmax(360px, 1fr))">' + plans.map(planCard).join("") + "</div>";
+        }
+        CRM.render(root, out);
+      }
+
+      root.addEventListener("click", function (e) {
+        var t = e.target.closest("[data-edit]");
+        if (!t) return;
+        var plan = G.plansStore.get().find(function (p) { return p.id === t.getAttribute("data-edit"); });
+        if (plan) showEdit(plan, plan.unit, String(plan.value));
+      });
+
+      CRM.watch([G.plansStore, G.partnersStore], render);
+    });
+  </script>
+</body>
+</html>

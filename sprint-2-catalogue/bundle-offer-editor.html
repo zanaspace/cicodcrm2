@@ -222,7 +222,7 @@
 
           <div class="flex flex-col gap-6">
             ${raw(stepBody())}
-            <div class="sticky bottom-0 z-30 bg-[var(--background)]/95 backdrop-blur-md py-4 border-t border-[var(--border)] -mx-8 px-8 flex justify-between items-center shadow-[0_-4px_16px_rgba(0,0,0,0.06)] mt-4">
+            <div class="sticky bottom-0 z-30 bg-[var(--background)]/95 backdrop-blur-md py-4 border-t border-[var(--border)] -mx-8 px-8 flex justify-between items-center shadow-[0_-4px_16px_rgba(0,0,0,0.06)] mt-4" style="position: sticky; bottom: 0; z-index: 30;">
               ${raw(ui.button("Back", { variant: "outline", disabled: s.step === 0, attrs: "data-back" }))}
               <div class="flex items-center gap-3">
                 ${s.step < STEPS.length - 1 ? raw(ui.button("Continue", { variant: "secondary", attrs: "data-continue" })) : raw(ui.button(isNew ? "Save" : "Save Changes", { icon: "Save", attrs: 'data-act="save"' }))}

@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Partners · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/partner-actions.js"></script>
+</head>
+<!-- Next.js: src/app/crm/growth/partners/page.tsx -> components/PartnersView.tsx + partnerActions.tsx + earnings.ts  (route "/crm/growth/partners") -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/growth/partners">
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, ui = CRM.ui, cn = CRM.cn, esc = CRM.esc, T = ui.T;
+      var G = CRM.lib("mock/growth"), F = CRM.lib("format"), SET = CRM.lib("mock/settings");
+      var PA = CRM.partnerActions;
+      var ANY = "All";
+
+      var VIEWS = [
+        { id: "all", label: "All", test: function () { return true; } },
+        { id: "queue", label: "Verification queue", test: function (p) { return p.status === "Pending"; } },
+        { id: "verified", label: "Verified", test: function (p) { return p.status === "Verified"; } },
+        { id: "inactive", label: "Suspended or rejected", test: function (p) { return p.status === "Suspended" || p.status === "Rejected"; } },
+      ];
+
+      var state = { query: "" };
+      var target = { p: null, a: null };
+
+      function params() {
+        var p = CRM.query();
+        return { view: p.get("view") || "all", type: p.get("type") || ANY };
+      }
+      function setParams(patch) {
+        var next = {};
+        Object.keys(patch).forEach(function (k) {
+          var v = patch[k];
+          next[k] = ((k === "view" && v === "all") || (k === "type" && v === ANY)) ? null : v;
+        });
+        CRM.setParams(next);
+        render();
+      }
+
+      function findPartner(id) { return G.partnersStore.get().find(function (x) { return x.id === id; }); }
+      function open(p) { CRM.go("/crm/growth/partners/" + p.id); }
+
+      function filtered() {
+        var p = params();
+        var partners = G.partnersStore.get();
+        var q = state.query.trim().toLowerCase();
+        var base = partners.filter(function (x) {
+          return (p.type === ANY || x.type === p.type) && (!q || (x.name + " " + x.email + " " + x.state).toLowerCase().indexOf(q) >= 0);
+        });
+        var viewDef = VIEWS.find(function (v) { return v.id === p.view; }) || VIEWS[0];
+        var rows = base.filter(viewDef.test).slice().sort(function (a, b) {
+          return ((a.status === "Pending" ? -1 : 0) - (b.status === "Pending" ? -1 : 0)) || b.joinedAt.localeCompare(a.joinedAt);
+        });
+        return { base: base, rows: rows };
+      }
+
+      function actionsFor(p) {
+        var a = [{ label: "Open partner", icon: "Eye", onSelect: function () { open(p); } }];
+        return a.concat(PA.menu(p, function (action) { target = { p: p, a: action }; openDialog(); }));
+      }
+      function openDialog() {
+        if (!target.p) return;
+        PA.dialog(target.p, target.a, function () { target = { p: null, a: null }; render(); }).then(function () { render(); });
+      }
+
+      /* ---------------- Add partner modal (AddPartnerModal / AddPartnerForm) ---------------- */
+      var inputClass = "w-full h-10 px-3 rounded-md border-[1.5px] border-[var(--input)] bg-[var(--background)] text-[0.9rem] focus:outline-none focus:border-[var(--ring)]";
+      function countryOptions() {
+        var out = {};
+        SET.countriesStore.get().filter(function (c) { return c.enabled; }).forEach(function (c) {
+          out[c.name] = c.regions.filter(function (g) { return g.active; }).map(function (g) { return g.name; });
+        });
+        return out;
+      }
+      function fld(label, required, error, hint, control) {
+        return '<label class="flex flex-col gap-1.5"><span class="text-[0.85rem] font-bold">' + esc(label) + (required ? '<span class="text-[var(--destructive)]"> *</span>' : "") + "</span>" + control +
+          (error ? '<span role="alert" class="text-[0.78rem] text-[var(--destructive)]">' + esc(error) + "</span>" : hint ? '<span class="text-[0.78rem] text-[var(--muted-foreground)]">' + esc(hint) + "</span>" : "") + "</label>";
+      }
+      function openAddPartner() {
+        var v = { name: "", type: "", email: "", phone: "", state: "" };
+        var errors = {};
+        var COUNTRIES = countryOptions();
+        var m = ui.modal({ title: "Add partner", maxWidth: "max-w-lg" });
+        var paint = function () {
+          var e164 = F.toE164(v.phone);
+          var typeLabel = v.type ? G.PARTNER_TYPE_LABEL[v.type] : "";
+          m.setBody(
+            '<p class="m-0 text-[0.85rem] text-[var(--muted-foreground)]">New partners start as Pending. Upload their documents on the partner page, then verify them.</p>' +
+            '<form id="add-partner-form" novalidate class="flex flex-col gap-4 mt-4">' +
+            fld("Partner type", true, errors.type, "", ui.select({ options: G.PARTNER_TYPES.map(function (t) { return G.PARTNER_TYPE_LABEL[t]; }), value: typeLabel, placeholder: "Select type", ariaLabel: "Partner type", name: "type" })) +
+            fld("Name", true, errors.name, "", '<input data-f="name" class="' + inputClass + '" value="' + esc(v.name) + '" placeholder="Person or company name" />') +
+            '<div class="grid grid-cols-2 gap-4">' +
+            fld("Email", true, errors.email, "", '<input data-f="email" type="email" class="' + inputClass + '" value="' + esc(v.email) + '" />') +
+            fld("Phone", false, errors.phone, e164 ? "Saved as " + F.formatPhone(e164) : "", '<input data-f="phone" inputmode="tel" class="' + inputClass + '" value="' + esc(v.phone) + '" placeholder="0803 123 4567" />') +
+            "</div>" +
+            fld("State", false, "", "", ui.select({ options: COUNTRIES.Nigeria || [], value: v.state, placeholder: "Select state", searchable: true, ariaLabel: "State", name: "state" })) +
+            (errors.form ? '<p role="alert" class="m-0 text-[0.85rem] text-[var(--destructive)]">' + esc(errors.form) + "</p>" : "") +
+            "</form>"
+          );
+        };
+        m.setFooter('<button type="button" data-cancel class="' + ui.btnClass("outline") + '">Cancel</button><button type="submit" form="add-partner-form" class="' + ui.btnClass() + '">Add partner</button>');
+        paint();
+        m.body.addEventListener("input", function (e) {
+          var k = e.target.getAttribute("data-f");
+          if (k) { v[k] = e.target.value; errors[k] = ""; paint(); }
+        });
+        m.body.addEventListener("crm:select", function (e) {
+          if (e.detail.name === "type") { v.type = G.PARTNER_TYPES.find(function (t) { return G.PARTNER_TYPE_LABEL[t] === e.detail.value; }) || ""; errors.type = ""; }
+          if (e.detail.name === "state") { v.state = e.detail.value; }
+        });
+        m.footer.addEventListener("click", function (e) { if (e.target.closest("[data-cancel]")) m.close(); });
+        m.body.addEventListener("submit", function (e) {
+          e.preventDefault();
+          var err = {};
+          if (!v.name.trim() || !v.type) err.form = "Name and partner type are required";
+          else if (!/^\S+@\S+\.\S+$/.test(v.email)) err.form = "Enter a valid email";
+          else if (v.phone && !F.toE164(v.phone)) err.form = "Use a Nigerian mobile number, e.g. 0803 123 4567";
+          if (err.form) { errors = err; paint(); return; }
+          var p = G.addPartner({ name: v.name.trim(), type: v.type, email: v.email.trim(), phone: F.toE164(v.phone) || "", state: v.state });
+          CRM.toast.success(p.name + " added: waiting for verification");
+          m.close();
+          CRM.go("/crm/growth/partners/" + p.id);
+        });
+      }
+
+      /* ---------------- Table ---------------- */
+      function table(rows, plans) {
+        var h = '<div class="w-full overflow-x-auto"><div class="' + T.wrap + '"><table class="' + cn(T.table, "min-w-full border-none shadow-none rounded-none") + '">' +
+          '<thead class="' + T.thead + '"><tr class="' + cn(T.tr, "hover:bg-transparent") + '">' +
+          ["Partner", "Status", "Referred customers", "Earned (last 30 days)", "Joined"].map(function (x) { return ui.th(x, "whitespace-nowrap"); }).join("") + ui.actionsTh() + "</tr></thead>" +
+          '<tbody class="' + T.tbody + '">';
+        if (rows.length === 0) {
+          h += '<tr class="' + cn(T.tr, "hover:bg-transparent") + '">' + ui.td('<div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center mb-3 mx-auto">' + CRM.icon("Handshake", "w-5 h-5 text-[var(--primary)]") + '</div><p class="font-semibold m-0">' + (G.partnersStore.get().length === 0 ? "No partners yet" : "No partners in this view") + "</p>", "py-16 text-center", 'colspan="6"') + "</tr>";
+        }
+        rows.forEach(function (p) {
+          var e = G.partnerEarnings(p, plans);
+          h += '<tr data-partner-row="' + esc(p.id) + '" class="' + cn(T.tr, "cursor-pointer group") + '">' +
+            ui.td('<a href="' + CRM.href("/crm/growth/partners/" + p.id) + '" class="font-semibold group-hover:text-[var(--primary)]">' + esc(p.name) + "</a>" +
+              '<div class="text-[0.8rem] text-[var(--muted-foreground)]">' + esc(G.PARTNER_TYPE_LABEL[p.type] + " · " + p.state) + "</div>", "whitespace-nowrap") +
+            ui.td(ui.statusBadge(PA.PARTNER_BADGE[p.status], p.status === "Pending" ? "Pending verification" : p.status) +
+              (p.status === "Pending" ? '<div class="text-[0.75rem] text-[var(--muted-foreground)] mt-1">' + esc(p.documents.length ? p.documents.length + " document" + (p.documents.length === 1 ? "" : "s") : "No documents yet") + "</div>" : ""), "whitespace-nowrap") +
+            ui.td(p.type === "Delivery partner"
+              ? '<span class="text-[0.88rem]">' + p.deliveries + " deliveries</span>"
+              : '<div class="font-medium">' + p.referred.length + '</div><div class="text-[0.8rem] text-[var(--muted-foreground)]">' + esc(F.formatMoney(e.monthly) + "/mo of business") + "</div>", "whitespace-nowrap") +
+            ui.td(esc(F.formatMoney(e.earned)), "whitespace-nowrap font-mono") +
+            ui.td(esc(F.formatDate(p.joinedAt)), "whitespace-nowrap text-[0.85rem] text-[var(--muted-foreground)]") +
+            ui.actionsTd(ui.rowActionsTrigger('data-partner-actions="' + esc(p.id) + '"', "Actions for " + p.name)) + "</tr>";
+        });
+        h += "</tbody></table></div></div>";
+        return h;
+      }
+
+      function render() {
+        var p = params();
+        var f = filtered();
+        var plans = G.plansStore.get();
+
+        var out = ui.pageHeader("Partners", "ICEs, business partners and delivery partners who sell or deliver for CICOD, and what they earn.",
+          ui.button(CRM.icon("Plus", "w-4 h-4 mr-2") + " Add partner", { attrs: "data-add-partner" }));
+
+        out += '<div role="tablist" aria-label="Partner views" class="flex items-center bg-[var(--muted)] p-1.5 rounded-lg w-full gap-1 mb-6">';
+        VIEWS.forEach(function (v) {
+          var n = f.base.filter(v.test).length;
+          var active = p.view === v.id;
+          out += '<button type="button" role="tab" data-view="' + v.id + '" aria-selected="' + active + '" class="' + cn("flex-1 justify-center px-4 py-2 rounded-md font-heading font-semibold text-[0.85rem] flex items-center gap-2", active ? "bg-[var(--card)] shadow-sm text-[var(--foreground)]" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]") + '">' +
+            esc(v.label) + '<span class="' + cn("min-w-6 px-1.5 py-0.5 rounded-full text-[0.72rem] font-bold", v.id === "queue" && n ? "bg-[var(--warn-s)] text-[var(--warning)]" : "bg-[var(--card)]/60") + '">' + n + "</span></button>";
+        });
+        out += "</div>";
+
+        out += '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm flex flex-col">' +
+          '<div class="p-6 flex items-end gap-4 flex-wrap border-b border-[var(--border)]">' +
+          '<div class="flex flex-col gap-1.5"><label for="partner-search" class="text-[0.85rem] font-bold">Global Search</label><div class="relative w-[280px]">' +
+          CRM.icon("Search", "absolute left-3 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-[var(--muted-foreground)]") +
+          '<input id="partner-search" type="search" value="' + esc(state.query) + '" placeholder="Name, email or state" class="w-full h-[2.8rem] pl-10 pr-4 rounded-[8px] border-[1.5px] border-[var(--input)] bg-[var(--card)] text-[0.95rem] focus:outline-none focus:border-[var(--ring)]" /></div></div>' +
+          '<div class="flex flex-col gap-1.5"><span class="text-[0.85rem] font-bold">Partner type</span>' +
+          ui.select({ ariaLabel: "Partner type", value: p.type === ANY ? ANY : p.type, options: [ANY].concat(G.PARTNER_TYPES), cls: "w-[200px] h-[2.8rem]", attrs: 'data-filter="type"' }) + "</div></div>" +
+          table(f.rows, plans) +
+          "</div>";
+
+        CRM.render(root, out);
+      }
+
+      root.addEventListener("input", function (e) {
+        if (e.target.id === "partner-search") { state.query = e.target.value; render(); }
+      });
+      root.addEventListener("crm:select", function (e) {
+        var k = e.target.getAttribute("data-filter");
+        if (k) setParams((function () { var o = {}; o[k] = e.detail.value; return o; })());
+      });
+      root.addEventListener("click", function (e) {
+        var t;
+        if (e.target.closest("[data-add-partner]")) { openAddPartner(); return; }
+        if ((t = e.target.closest("[data-view]"))) { setParams({ view: t.getAttribute("data-view") }); return; }
+        if ((t = e.target.closest("[data-partner-actions]"))) { ui.rowActions(t, actionsFor(findPartner(t.getAttribute("data-partner-actions")))); return; }
+        if ((t = e.target.closest("[data-partner-row]"))) {
+          if (e.crmStop || e.target.closest("a")) return;
+          open(findPartner(t.getAttribute("data-partner-row")));
+        }
+      });
+
+      CRM.watch([G.partnersStore, G.plansStore], render);
+    });
+  </script>
+</body>
+</html>
