@@ -1179,15 +1179,32 @@
         Object.keys(lib).forEach(function (k) { if (/Store$/.test(k) && lib[k].subscribe) lib[k].subscribe(paintHeader); });
       });
 
+      // paintSidebar() rebuilds the whole <nav> with innerHTML, so its scroll position resets to 0
+      // on every toggle; once the newly opened group/folder is back in the DOM, bring it into view
+      // instead of leaving the user to scroll down and hunt for what they just opened.
+      function scrollToggleIntoView(attr, value) {
+        var el = CRM.$$("[" + attr + "]").filter(function (x) { return x.getAttribute(attr) === value; })[0];
+        if (el) el.scrollIntoView({ block: "nearest" });
+      }
+
       CRM.$("#crm-sidebar").addEventListener("click", function (e) {
         var t;
         if (e.target.closest("[data-sb-toggle]")) { collapsed = !collapsed; try { localStorage.setItem("cicod_crm_sidebar_collapsed", String(collapsed)); } catch (er) {} paintSidebar(); return; }
         if ((t = e.target.closest("[data-sb-group]"))) {
-          if (collapsed) { collapsed = false; try { localStorage.setItem("cicod_crm_sidebar_collapsed", "false"); } catch (er) {} }
-          else { var k = t.getAttribute("data-sb-group"); openGroups[k] = !openGroups[k]; }
-          paintSidebar(); return;
+          if (collapsed) { collapsed = false; try { localStorage.setItem("cicod_crm_sidebar_collapsed", "false"); } catch (er) {} paintSidebar(); return; }
+          var k = t.getAttribute("data-sb-group");
+          openGroups[k] = !openGroups[k];
+          paintSidebar();
+          if (openGroups[k]) scrollToggleIntoView("data-sb-group", k);
+          return;
         }
-        if ((t = e.target.closest("[data-sb-folder]"))) { var fk = t.getAttribute("data-sb-folder"); openFolders[fk] = !openFolders[fk]; paintSidebar(); return; }
+        if ((t = e.target.closest("[data-sb-folder]"))) {
+          var fk = t.getAttribute("data-sb-folder");
+          openFolders[fk] = !openFolders[fk];
+          paintSidebar();
+          if (openFolders[fk]) scrollToggleIntoView("data-sb-folder", fk);
+          return;
+        }
         if (e.target.closest("[data-fav-manage]")) openFavoritesManager();
       });
       CRM.$("#crm-header").addEventListener("click", function (e) {
