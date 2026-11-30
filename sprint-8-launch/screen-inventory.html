@@ -51,7 +51,7 @@
         var signed = all.filter(done).length;
 
         var h = ui.pageHeader("Screen inventory", "Sprint 8 · every Next.js screen converted to static HTML, with its route, source files and a QA sign-off for launch.",
-          '<a href="../index.html" class="' + ui.btnClass("outline") + '">' + icon("Map", "w-4 h-4 mr-2") + "Sprint roadmap</a>" +
+          '<a href="../roadmap.html" class="' + ui.btnClass("outline") + '">' + icon("Map", "w-4 h-4 mr-2") + "Sprint roadmap</a>" +
           '<button type="button" data-reset-data class="' + ui.btnClass("outline") + '">' + icon("RotateCcw", "w-4 h-4 mr-2") + "Reset prototype data</button>");
         if (missing) h += ui.alert({ tone: "warning", title: "That screen isn't part of the static build", body: "The link pointed to <span class=\"font-mono\">" + esc(missing) + "</span>, which has no HTML page. Pick a screen below.", cls: "mb-6" });
 

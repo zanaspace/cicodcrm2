@@ -1,6 +1,6 @@
 /*
  * Every HTML screen in this site, grouped by the roadmap sprint that delivers it.
- * Read by index.html (roadmap "Built Screens" tab) and sprint-8-launch/screen-inventory.html.
+ * Read by roadmap.html (roadmap "Built Screens" tab) and sprint-8-launch/screen-inventory.html.
  * file: path from the site root · route: the Next.js route it replaces · source: Next.js files it was converted from.
  * open: optional query string used for the "Open" link (detail pages need a record id).
  */

@@ -24,7 +24,9 @@
       var html = CRM.html, ui = CRM.ui;
       var settings = CRM.lib("mock/settings");
       var me = settings.useCurrentUser();
-      var state = { email: me.email, password: "", show: false, error: "" };
+      var TEST_EMAIL = "adeola.adesina@cicod.com";
+      var TEST_PASSWORD = "cicod_crm";
+      var state = { email: me.email || TEST_EMAIL, password: TEST_PASSWORD, show: false, error: "" };
       var signedOut = CRM.query().get("signedout") === "1";
       var input = "w-full h-[2.8rem] px-3 rounded-[8px] border-[1.5px] border-[var(--input)] bg-[var(--card)] text-[0.95rem] focus:outline-none focus:border-[var(--ring)]";
 
@@ -37,6 +39,10 @@
           ${signedOut ? html`<div role="status" class="mb-4 rounded-xl border border-[rgba(31,157,115,.3)] bg-[rgba(31,157,115,.06)] px-4 py-3 text-[0.88rem] flex items-center gap-2">
             ${CRM.raw(CRM.icon("CheckCircle2", "w-4 h-4 text-[var(--success)] shrink-0"))} You&#39;ve signed out.
           </div>` : ""}
+          <div role="note" class="mb-4 rounded-xl border border-[var(--border)] bg-[var(--accent-soft,var(--accent))] px-4 py-3 text-[0.84rem] flex flex-col gap-1">
+            <span class="font-bold">Test credentials (already filled in)</span>
+            <span>Email: <strong>${TEST_EMAIL}</strong> &middot; Password: <strong>${TEST_PASSWORD}</strong></span>
+          </div>
           <form id="signin-form" class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-7 flex flex-col gap-5" aria-labelledby="signin-title">
             <div>
               <h1 id="signin-title" class="m-0 text-[1.4rem] font-heading font-extrabold">Sign in</h1>

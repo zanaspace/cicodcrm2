@@ -73,8 +73,8 @@
 
     ["/crm/ui-kit", "sprint-0-design-system/ui-kit.html"],
     ["/crm/launch", "sprint-8-launch/screen-inventory.html"],
-    ["/crm/roadmap", "index.html"],
-    ["/roadmap", "index.html"],
+    ["/crm/roadmap", "roadmap.html"],
+    ["/roadmap", "roadmap.html"],
     ["/crm-module-map.html", "crm-module-map.html"],
   ];
 
