@@ -169,7 +169,7 @@
               ui.select({ options: PM.SUBSCRIPTION_TYPES.map(function (t) { return PM.SUBSCRIPTION_TYPE_LABEL[t]; }), value: PM.SUBSCRIPTION_TYPE_LABEL[o.subscriptionType], attrs: "data-subscription-type" })))}
             <div>
               <p class="text-[0.85rem] text-[var(--muted-foreground)] mt-0 mb-3">Leave a cell empty if this offer isn't sold in that currency or period.</p>
-              ${raw(E.pricingMatrix(o.pricingOptions, PM.subscriptionTypeToBillingModel(o.subscriptionType)))}
+              ${raw(E.pricingMatrix(o.pricingOptions, PM.subscriptionTypeToBillingModel(o.subscriptionType), root))}
             </div>
           </div>`.s);
         }

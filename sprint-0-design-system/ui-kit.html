@@ -130,7 +130,7 @@
         var checks = [{ label: "Name and code", ok: true }, { label: "At least one feature", ok: true }, { label: "NGN monthly price", ok: state.prices.some(function (p) { return p.currency === "NGN" && p.period === "MONTHLY"; }) }, { label: "Annual price (optional)", ok: false, warn: true }];
         h += section("editor", "Editor building blocks", "editor.tsx — Stepper, PricingMatrix, OfferPreview, Readiness, PriceSummary.",
           '<div class="mb-6">' + E.stepper(["Basics", "Features", "Pricing", "Trial & extras", "Review & publish"], state.step, 4) + "</div>" +
-          '<div class="grid grid-cols-[1fr_340px] gap-6"><div class="flex flex-col gap-6"><div data-kit-matrix>' + E.pricingMatrix(state.prices, state.model) + "</div>" +
+          '<div class="grid grid-cols-[1fr_340px] gap-6"><div class="flex flex-col gap-6"><div data-kit-matrix>' + E.pricingMatrix(state.prices, state.model, root) + "</div>" +
           E.card("Price summary", "Tag", "", E.priceSummary(state.prices, state.model)) + "</div>" +
           '<div class="flex flex-col gap-6">' + E.offerPreview({ eyebrow: "CICOD Supply Chain", name: "Growth", prices: state.prices, model: state.model, features: ["Unlimited orders", "3 warehouses", "Priority support"], trialDays: 14, recommended: true }) + E.readiness(checks) + "</div></div>");
 

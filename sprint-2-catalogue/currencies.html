@@ -14,63 +14,271 @@
   <script src="../assets/js/icons.js"></script>
   <script src="../assets/js/data.js"></script>
   <script src="../assets/js/core.js"></script>
-  <script src="../assets/js/shared/settings-shared.js"></script>
+  <script src="../assets/js/shared/product-management-data.js"></script>
 </head>
-<!-- Legacy flow restored: /crm/currency, its own flat Settings > Business Setup page
-     (previously merged into the "Reference data" hub's Currencies tab). -->
+<!-- Next.js: src/app/crm/settings/currencies/page.tsx + components/CurrencyModal.tsx  (route "/crm/settings/currencies")
+     Legacy CRM: Settings > Currency (/crm/currency). Filter By: Currency name, Status, Show records.
+     Table: Currency Name, Currency Code, Symbol, Created By, Created Time, Updated By, Updated Time, Status, Actions. -->
 <body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/settings/currencies">
-  <div id="page" class="max-w-[1100px] w-full mx-auto"></div>
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
 
   <script>
     CRM.page(function (root) {
-      var ui = CRM.ui, cn = CRM.cn, T = ui.T, icon = CRM.icon, esc = CRM.esc;
-      var ST = CRM.lib("mock/settings"), K = CRM.lib("mock/catalogue");
-      var toast = CRM.toast;
+      var html = CRM.html, ui = CRM.ui, cn = CRM.cn, T = ui.T, raw = CRM.raw, icon = CRM.icon, PM = CRM.pm;
+      var ST = CRM.lib("mock/settings");
 
-      var rowActions = {};
-      function render() {
-        var currencies = ST.currenciesStore.get();
-        var toggle = function (code) {
-          var c = currencies.find(function (x) { return x.code === code; });
-          if (c.enabled) {
-            var u = ST.priceUsage(code);
-            if (u.total > 0) return toast.error(code + " is used by " + u.plans + " plans and " + u.bundles + " bundles. Remove those prices first.");
-            ST.setCurrencyEnabled(code, false); toast.success(code + " turned off");
-          } else {
-            if (c.replacedBy) return toast.error(code + " is no longer a valid currency code. Use " + c.replacedBy + " instead.");
-            ST.setCurrencyEnabled(code, true); toast.success(code + " turned on. It can now be used for prices.");
-          }
-        };
-        rowActions = {};
-        var rows = currencies.map(function (c) {
-          var u = ST.priceUsage(c.code);
-          rowActions[c.code] = [{ label: c.enabled ? "Turn off" : "Turn on", icon: c.enabled ? "PowerOff" : "Power", danger: c.enabled, onSelect: function () { toggle(c.code); } }];
-          return '<tr class="' + T.tr + '">' +
-            ui.td('<div class="' + cn("font-semibold", !c.enabled && "text-[var(--muted-foreground)]") + '"><span class="font-mono mr-2">' + esc(c.code) + "</span>" + esc(c.name) + "</div>" +
-              (c.replacedBy ? '<div class="text-[0.78rem] text-[var(--warning)] font-semibold flex items-center gap-1">' + icon("AlertTriangle", "w-3.5 h-3.5") + " Retired code, replaced by " + esc(c.replacedBy) + "</div>" : "")) +
-            ui.td(esc(c.symbol), "text-[0.95rem]") +
-            ui.td(u.total ? esc(u.plans + " plans · " + u.bundles + " bundles") : '<span class="text-[var(--muted-foreground)]">Not used</span>', "text-[0.88rem]") +
-            ui.td(ui.statusBadge(c.enabled ? "Active" : "Draft", c.enabled ? "On" : "Off")) +
-            ui.actionsTd(ui.rowActionsTrigger('data-ra="' + esc(c.code) + '"', "Actions for " + c.code)) + "</tr>";
-        }).join("");
+      var state = {
+        currencies: ST.currenciesStore.get().slice(),
+        nameQuery: "", status: "All",
+        pageSize: 10, page: 1,
+      };
 
-        var out = ui.pageHeader("Currencies", esc("The currencies CICOD prices plans and bundles in.")) +
-          ui.alert({ tone: "info", cls: "mb-6", title: "Only switched-on currencies can be used for prices",
-            body: "The old CRM listed 119 currencies, all active, including retired codes. Here a currency is switched on only when CICOD sells in it." }) +
-          '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">' +
-          '<div class="w-full overflow-x-auto"><div class="' + T.wrap + '"><table class="' + cn(T.table, "min-w-full border-none shadow-none rounded-none") + '">' +
-          '<thead class="' + T.thead + '"><tr class="' + cn(T.tr, "hover:bg-transparent") + '">' + ui.th("Currency") + ui.th("Symbol") + ui.th("Used by prices") + ui.th("Status") + ui.actionsTh() + "</tr></thead>" +
-          '<tbody class="' + T.tbody + '">' + rows + "</tbody></table></div></div></div>";
-        CRM.render(root, out);
+      function filtered() {
+        return state.currencies.filter(function (c) {
+          var q = state.nameQuery.trim().toLowerCase();
+          if (q && c.name.toLowerCase().indexOf(q) < 0 && c.code.toLowerCase().indexOf(q) < 0) return false;
+          if (state.status === "Active" && !c.enabled) return false;
+          if (state.status === "Inactive" && c.enabled) return false;
+          return true;
+        });
+      }
+      function pageNumbers(totalPages, currentPage) {
+        var out = [];
+        if (totalPages <= 7) { for (var i = 1; i <= totalPages; i++) out.push(i); return out; }
+        var sorted = [1, totalPages, currentPage - 1, currentPage, currentPage + 1]
+          .filter(function (n, i, a) { return n >= 1 && n <= totalPages && a.indexOf(n) === i; }).sort(function (a, b) { return a - b; });
+        sorted.forEach(function (n, i) { if (i > 0 && n - sorted[i - 1] > 1) out.push("..."); out.push(n); });
+        return out;
       }
 
+      /* ---------- Static frame: header + filters ---------- */
+      CRM.render(root, html`
+        <div class="flex items-center justify-between mb-8">
+          <h1 class="text-3xl font-heading font-extrabold text-[var(--foreground)] tracking-tight">Currencies</h1>
+          ${raw(ui.button("Create Currency", { variant: "default", icon: "Plus", attrs: "data-create" }))}
+        </div>
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm flex flex-col">
+          <div class="p-6 border-b border-[var(--border)] bg-[var(--card)] rounded-t-xl">
+            <div class="text-[0.85rem] font-bold text-[var(--destructive)] mb-3">Filter By</div>
+            <div class="flex items-end gap-6 flex-wrap">
+              <div class="flex flex-col gap-1.5">
+                <label class="text-[0.85rem] font-bold text-[var(--foreground)]">Currency name</label>
+                <input type="text" data-keep="cu-name-filter" placeholder="Search.."
+                  class="w-[220px] h-10 px-3 rounded-md border border-[var(--input)] bg-[var(--card)] text-[0.9rem] text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)]" />
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label class="text-[0.85rem] font-bold text-[var(--foreground)]">Status</label>
+                ${raw(ui.select({ value: state.status, options: ["All", "Active", "Inactive"], cls: "w-[140px] h-10", attrs: "data-cu-status" }))}
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label class="text-[0.85rem] font-bold text-[var(--foreground)]">Show records</label>
+                ${raw(ui.select({ value: String(state.pageSize), options: ["All", "10", "25", "50", "100"], cls: "w-[120px] h-10", attrs: "data-cu-size" }))}
+              </div>
+            </div>
+          </div>
+          <div id="cu-body"></div>
+        </div>`);
+      var bodyEl = CRM.$("#cu-body", root);
+
+      function render() {
+        var list = filtered();
+        var totalPages = Math.max(1, Math.ceil(list.length / state.pageSize));
+        var currentPage = Math.min(state.page, totalPages);
+        var startIdx = (currentPage - 1) * state.pageSize;
+        var pageRows = list.slice(startIdx, startIdx + state.pageSize);
+
+        var rows;
+        if (pageRows.length === 0) {
+          rows = html`<tr class="${cn(T.tr, "hover:bg-transparent")}"><td colspan="9" class="${cn(T.td, "py-16")}">
+            <div class="flex flex-col items-center justify-center text-center">
+              <div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center mb-3">${raw(icon("Wrench", "w-5 h-5 text-[var(--primary)]"))}</div>
+              <p class="font-semibold text-[var(--foreground)]">No currencies found</p>
+            </div></td></tr>`;
+        } else {
+          rows = pageRows.map(function (c) {
+            return html`<tr class="${T.tr}">
+              <td class="${cn(T.td, "font-medium whitespace-nowrap")}">${c.name}</td>
+              <td class="${cn(T.td, "font-mono whitespace-nowrap")}">${c.code}</td>
+              <td class="${cn(T.td, "whitespace-nowrap")}">${c.symbol}</td>
+              <td class="${cn(T.td, "whitespace-nowrap")}">${c.createdBy}</td>
+              <td class="${cn(T.td, "text-[0.85rem] whitespace-nowrap")}">${c.createdTime}</td>
+              <td class="${cn(T.td, "whitespace-nowrap")}">${c.updatedBy || "-"}</td>
+              <td class="${cn(T.td, "text-[0.85rem] whitespace-nowrap")}">${c.updatedTime || "-"}</td>
+              <td class="${T.td}">${raw(ui.badge(c.enabled ? "Active" : "Inactive", c.enabled ? "success" : "destructive", "px-3 py-1 rounded-md text-[0.75rem]"))}</td>
+              ${raw(ui.actionsTd(ui.rowActionsTrigger('data-ra="' + CRM.esc(c.code) + '"', "Actions for " + c.code)))}
+            </tr>`;
+          });
+        }
+
+        var nums = pageNumbers(totalPages, currentPage);
+        CRM.render(bodyEl, html`
+          <div class="w-full overflow-x-auto">
+            <div class="${T.wrap}"><table class="${cn(T.table, "min-w-full border-none shadow-none rounded-none")}">
+              <thead class="${T.thead}"><tr class="${cn(T.tr, "hover:bg-transparent")}">
+                ${raw(ui.th("Currency Name", "whitespace-nowrap"))}
+                ${raw(ui.th("Currency Code", "whitespace-nowrap"))}
+                ${raw(ui.th("Symbol", "whitespace-nowrap"))}
+                ${raw(ui.th("Created By", "whitespace-nowrap"))}
+                ${raw(ui.th("Created Time", "whitespace-nowrap"))}
+                ${raw(ui.th("Updated By", "whitespace-nowrap"))}
+                ${raw(ui.th("Updated Time", "whitespace-nowrap"))}
+                ${raw(ui.th("Status", "whitespace-nowrap"))}
+                ${raw(ui.actionsTh())}
+              </tr></thead>
+              <tbody class="${T.tbody}">${rows}</tbody>
+            </table></div>
+          </div>
+          <div class="p-4 border-t border-[var(--border)] bg-[var(--card)] rounded-b-xl flex items-center justify-between gap-4">
+            <span class="text-[0.85rem] text-[var(--muted-foreground)]">${list.length === 0 ? "No results" : "Showing " + (startIdx + 1) + " - " + Math.min(startIdx + state.pageSize, list.length) + " of " + list.length + " records"}</span>
+            <div class="flex items-center gap-1">
+              <button type="button" data-page-go="${currentPage - 1}" class="${ui.btnClass("outline", "sm", "h-8 px-3 text-[var(--foreground)] font-medium")}"${raw(currentPage === 1 ? " disabled" : "")}>Previous</button>
+              ${nums.map(function (n) {
+                if (n === "...") return raw('<span class="w-8 flex items-center justify-center text-[var(--muted-foreground)]">...</span>');
+                var on = n === currentPage;
+                return html`<button type="button" data-page-go="${n}" class="${ui.btnClass(on ? "default" : "outline", "sm", on ? "h-8 w-8 p-0 bg-[var(--primary)] text-white font-bold shadow-sm" : "h-8 w-8 p-0 text-[var(--foreground)] font-medium border-none bg-transparent")}">${n}</button>`;
+              })}
+              <button type="button" data-page-go="${currentPage + 1}" class="${ui.btnClass("outline", "sm", "h-8 px-3 text-[var(--foreground)] font-medium")}"${raw(currentPage === totalPages ? " disabled" : "")}>Next</button>
+            </div>
+          </div>`);
+      }
+
+      /* ---------- CurrencyModal (create / edit) ---------- */
+      var inputClass = "w-full h-10 px-3 rounded-md border border-[var(--input)] bg-[var(--card)] text-[0.9rem] text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)] focus:ring-1 focus:ring-[var(--ring)] transition-colors";
+
+      function openCurrencyModal(mode, currency) {
+        var ms = { mode: mode, currency: currency, values: null, errors: {}, isSaving: false };
+        var m = ui.modal({ title: mode === "edit" ? "Update Currency" : "Create Currency", maxWidth: "max-w-md", onBeforeClose: function () { return !ms.isSaving; } });
+
+        function reset() {
+          ms.values = ms.currency ? { name: ms.currency.name, code: ms.currency.code, symbol: ms.currency.symbol } : { name: "", code: "", symbol: "" };
+          ms.errors = {};
+          ms.isSaving = false;
+        }
+        function paintForm() {
+          var v = ms.values, e = ms.errors;
+          m.setBody(html`<form data-cu-form class="flex flex-col gap-5">
+            <div class="flex flex-col gap-1.5">
+              <label for="cu-name" class="text-[0.8rem] font-bold text-[var(--foreground)]">Name <span class="text-[var(--destructive)]">*</span></label>
+              <input id="cu-name" value="${v.name}" placeholder="Enter currency name" class="${inputClass + " " + (e.name ? "border-[var(--destructive)]" : "")}" />
+              ${e.name ? html`<span class="text-[0.75rem] text-[var(--destructive)]">${e.name}</span>` : ""}
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label for="cu-code" class="text-[0.8rem] font-bold text-[var(--foreground)]">Code <span class="text-[var(--destructive)]">*</span></label>
+              <input id="cu-code" value="${v.code}" placeholder="Enter currency code" class="${inputClass + " " + (e.code ? "border-[var(--destructive)]" : "")}" />
+              ${e.code ? html`<span class="text-[0.75rem] text-[var(--destructive)]">${e.code}</span>` : ""}
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label for="cu-symbol" class="text-[0.8rem] font-bold text-[var(--foreground)]">Symbol <span class="text-[var(--destructive)]">*</span></label>
+              <input id="cu-symbol" value="${v.symbol}" placeholder="Enter currency symbol" class="${inputClass + " " + (e.symbol ? "border-[var(--destructive)]" : "")}" />
+              ${e.symbol ? html`<span class="text-[0.75rem] text-[var(--destructive)]">${e.symbol}</span>` : ""}
+            </div>
+            <button type="submit" class="hidden" aria-hidden="true" tabindex="-1"></button>
+          </form>`);
+        }
+        function paintFooter() {
+          var isEdit = ms.mode === "edit";
+          m.setFooter(ui.button("Cancel", { variant: "outline", disabled: ms.isSaving, attrs: "data-cancel" }) +
+            ui.button(ms.isSaving ? icon("Loader2", "w-4 h-4 mr-2 animate-spin") + " Saving..." : isEdit ? "Update" : "Save",
+              { variant: "default", disabled: ms.isSaving, cls: "min-w-[120px]", attrs: "data-save" }));
+        }
+
+        function validate() {
+          var next = {}, v = ms.values;
+          var others = state.currencies.filter(function (c) { return !ms.currency || c.code !== ms.currency.code; });
+          if (!v.name.trim()) next.name = "Currency name is required";
+          if (!v.code.trim()) next.code = "Currency code is required";
+          else if (others.some(function (c) { return c.code.toLowerCase() === v.code.trim().toLowerCase(); })) next.code = "A currency with this code already exists";
+          if (!v.symbol.trim()) next.symbol = "Symbol is required";
+          ms.errors = next;
+          return Object.keys(next).length === 0;
+        }
+        function submit() {
+          if (ms.isSaving) return;
+          if (!validate()) { paintForm(); CRM.toast.error("Please fix the highlighted fields"); return; }
+          ms.isSaving = true;
+          paintFooter();
+          setTimeout(function () {
+            var v = ms.values;
+            ms.isSaving = false;
+            var input = { name: v.name.trim(), code: v.code.trim(), symbol: v.symbol.trim() };
+            if (ms.mode === "edit" && ms.currency) { ST.updateCurrency(ms.currency.code, input); CRM.toast.success("Currency updated successfully!"); }
+            else { ST.createCurrency(input); CRM.toast.success("Currency created successfully!"); }
+            state.currencies = ST.currenciesStore.get().slice();
+            m.close();
+            render();
+          }, 600);
+        }
+
+        reset();
+        paintForm();
+        paintFooter();
+        var first = m.body.querySelector("#cu-name");
+        if (first) first.focus();
+
+        m.body.addEventListener("input", function (e) {
+          var t = e.target;
+          if (t.id === "cu-name") ms.values.name = t.value;
+          else if (t.id === "cu-code") ms.values.code = t.value;
+          else if (t.id === "cu-symbol") ms.values.symbol = t.value;
+        });
+        m.body.addEventListener("submit", function (e) { e.preventDefault(); submit(); });
+        m.footer.addEventListener("click", function (e) {
+          if (e.target.closest("[data-cancel]")) m.close();
+          else if (e.target.closest("[data-save]")) submit();
+        });
+      }
+
+      /* ---------- Turn on/off ---------- */
+      function toggle(c) {
+        if (c.enabled) {
+          var u = ST.priceUsage(c.code);
+          if (u.total > 0) { CRM.toast.error(c.code + " is used by " + u.plans + " plans and " + u.bundles + " bundles. Remove those prices in Catalogue first."); return; }
+          ST.setCurrencyEnabled(c.code, false);
+          CRM.toast.success(c.code + " turned off");
+        } else {
+          if (c.replacedBy) { CRM.toast.error(c.code + " is no longer a valid currency code. Use " + c.replacedBy + " instead."); return; }
+          ST.setCurrencyEnabled(c.code, true);
+          CRM.toast.success(c.code + " turned on. It can now be used for prices.");
+        }
+        state.currencies = ST.currenciesStore.get().slice();
+        render();
+      }
+
+      /* ---------- Events ---------- */
+      var byCode = function (code) { return state.currencies.find(function (c) { return c.code === code; }); };
+      root.addEventListener("input", function (e) {
+        if (e.target.getAttribute("data-keep") !== "cu-name-filter") return;
+        state.nameQuery = e.target.value;
+        state.page = 1;
+        render();
+      });
+      root.addEventListener("crm:select", function (e) {
+        var t;
+        if ((t = e.target.closest("[data-cu-status]"))) { state.status = e.detail.value; state.page = 1; render(); return; }
+        if ((t = e.target.closest("[data-cu-size]"))) {
+          state.pageSize = e.detail.value === "All" ? filtered().length || 10 : Number(e.detail.value);
+          state.page = 1;
+          ui.setSelect(t, String(state.pageSize));
+          render();
+          return;
+        }
+      });
       root.addEventListener("click", function (e) {
         var t;
-        if ((t = e.target.closest("[data-ra]"))) { ui.rowActions(t, rowActions[t.getAttribute("data-ra")] || []); return; }
+        if (e.target.closest("[data-create]")) { openCurrencyModal("create", null); return; }
+        if ((t = e.target.closest("[data-page-go]"))) { if (!t.disabled) { state.page = Number(t.getAttribute("data-page-go")); render(); } return; }
+        if ((t = e.target.closest("[data-ra]"))) {
+          var c = byCode(t.getAttribute("data-ra"));
+          ui.rowActions(t, [
+            { label: "Edit", icon: "Pencil", onSelect: function () { openCurrencyModal("edit", c); } },
+            { label: c.enabled ? "Turn off" : "Turn on", icon: c.enabled ? "PowerOff" : "Power", danger: c.enabled, onSelect: function () { toggle(c); } },
+          ]);
+          return;
+        }
         if (e.target.closest("[data-stop]")) return;
       });
 
-      CRM.watch([ST.currenciesStore, K.plansStore, K.bundlesStore], render);
+      render();
     });
   </script>
 </body>

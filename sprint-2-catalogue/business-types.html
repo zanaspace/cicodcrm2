@@ -14,152 +14,274 @@
   <script src="../assets/js/icons.js"></script>
   <script src="../assets/js/data.js"></script>
   <script src="../assets/js/core.js"></script>
-  <script src="../assets/js/shared/editor.js"></script>
-  <script src="../assets/js/shared/settings-shared.js"></script>
+  <script src="../assets/js/shared/product-management-data.js"></script>
 </head>
-<!-- Legacy flow restored: /crm/business-type, its own flat Settings > Business Setup page -
-     legacy's own page held ALL business types across every sector in one flat list (the gap analysis
-     notes "159 types, but pickers loaded only the first 100"), not nested under each sector. Optional
-     ?sector=<id> (from Business Sectors' "Manage business types" action) filters the list. -->
+<!-- Next.js: src/app/crm/settings/business-types/page.tsx + components/BusinessTypeModal.tsx  (route "/crm/settings/business-types")
+     Legacy CRM: Settings > Business Type (/crm/business-type). Filter By: Business type, Sector, Status, Show records.
+     Table: (select) Business Type, Sector, Created By, Created Time, Updated By, Updated Time, Status, Actions. -->
 <body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/settings/business-types">
-  <div id="page" class="max-w-[1200px] w-full mx-auto"></div>
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
 
   <script>
     CRM.page(function (root) {
-      var html = CRM.html, ui = CRM.ui, cn = CRM.cn, T = ui.T, raw = CRM.raw, icon = CRM.icon, esc = CRM.esc;
-      var S = CRM.settingsShared, inputClass = CRM.editor.inputClass;
-      var ST = CRM.lib("mock/settings"), C = CRM.lib("mock/customers");
-      var toast = CRM.toast;
-
-      var state = { query: "", sectorFilter: CRM.query().get("sector") || "", add: { sectorId: "", name: { v: "", err: "" } } };
+      var html = CRM.html, ui = CRM.ui, cn = CRM.cn, T = ui.T, raw = CRM.raw, icon = CRM.icon, PM = CRM.pm;
+      var ST = CRM.lib("mock/settings");
 
       function flatTypes() {
         var out = [];
-        ST.sectorsStore.get().forEach(function (s) { s.types.forEach(function (t) { out.push({ sector: s, type: t }); }); });
+        ST.sectorsStore.get().forEach(function (s) { s.types.forEach(function (t) { out.push(Object.assign({}, t, { sectorId: s.id, sectorName: s.name })); }); });
         return out;
       }
-      function typeNameError(sectorId, v) {
-        var sector = ST.sectorsStore.get().filter(function (s) { return s.id === sectorId; })[0];
-        if (!v) return "Enter a name";
-        if (!sector) return "Choose a sector first";
-        return sector.types.some(function (t) { return ST.sameName(t.name, v); }) ? sector.name + " already has this business type" : "";
+
+      var state = {
+        rows: flatTypes(),
+        nameQuery: "", sectorFilter: "All", status: "All",
+        pageSize: 10, page: 1,
+        selected: {},
+      };
+
+      function filtered() {
+        return state.rows.filter(function (t) {
+          if (state.nameQuery.trim() && t.name.toLowerCase().indexOf(state.nameQuery.trim().toLowerCase()) < 0) return false;
+          if (state.sectorFilter !== "All" && t.sectorName !== state.sectorFilter) return false;
+          if (state.status === "Active" && !t.active) return false;
+          if (state.status === "Inactive" && t.active) return false;
+          return true;
+        });
+      }
+      function pageNumbers(totalPages, currentPage) {
+        var out = [];
+        if (totalPages <= 7) { for (var i = 1; i <= totalPages; i++) out.push(i); return out; }
+        var sorted = [1, totalPages, currentPage - 1, currentPage, currentPage + 1]
+          .filter(function (n, i, a) { return n >= 1 && n <= totalPages && a.indexOf(n) === i; }).sort(function (a, b) { return a - b; });
+        sorted.forEach(function (n, i) { if (i > 0 && n - sorted[i - 1] > 1) out.push("..."); out.push(n); });
+        return out;
       }
 
-      function pending(p) {
-        ui.confirm({ tone: p.danger ? "danger" : "primary", icon: "PowerOff", title: p.title, description: esc(p.description), impact: p.impact, confirmLabel: p.label || "Confirm" })
-          .then(function (r) { if (r) p.run(); });
+      CRM.render(root, html`
+        <div class="flex items-center justify-between mb-8">
+          <h1 class="text-3xl font-heading font-extrabold text-[var(--foreground)] tracking-tight">Business Types</h1>
+          ${raw(ui.button("Create Business Type", { variant: "default", icon: "Plus", attrs: "data-create" }))}
+        </div>
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm flex flex-col">
+          <div class="p-6 border-b border-[var(--border)] bg-[var(--card)] rounded-t-xl">
+            <div class="text-[0.85rem] font-bold text-[var(--destructive)] mb-3">Filter By</div>
+            <div class="flex items-end gap-6 flex-wrap">
+              <div class="flex flex-col gap-1.5">
+                <label class="text-[0.85rem] font-bold text-[var(--foreground)]">Business type</label>
+                <input type="text" data-keep="bt-name-filter" placeholder="Search.."
+                  class="w-[220px] h-10 px-3 rounded-md border border-[var(--input)] bg-[var(--card)] text-[0.9rem] text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)]" />
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label class="text-[0.85rem] font-bold text-[var(--foreground)]">Sector</label>
+                ${raw(ui.select({ value: state.sectorFilter, options: ["All"].concat(ST.sectorsStore.get().map(function (s) { return s.name; })), cls: "w-[200px] h-10", attrs: "data-bt-sector-filter" }))}
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label class="text-[0.85rem] font-bold text-[var(--foreground)]">Status</label>
+                ${raw(ui.select({ value: state.status, options: ["All", "Active", "Inactive"], cls: "w-[140px] h-10", attrs: "data-bt-status" }))}
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label class="text-[0.85rem] font-bold text-[var(--foreground)]">Show records</label>
+                ${raw(ui.select({ value: String(state.pageSize), options: ["All", "10", "25", "50", "100"], cls: "w-[120px] h-10", attrs: "data-bt-size" }))}
+              </div>
+            </div>
+          </div>
+          <div id="bt-body"></div>
+        </div>`);
+      var bodyEl = CRM.$("#bt-body", root);
+
+      function render() {
+        var list = filtered();
+        var totalPages = Math.max(1, Math.ceil(list.length / state.pageSize));
+        var currentPage = Math.min(state.page, totalPages);
+        var startIdx = (currentPage - 1) * state.pageSize;
+        var pageRows = list.slice(startIdx, startIdx + state.pageSize);
+        var allChecked = pageRows.length > 0 && pageRows.every(function (t) { return state.selected[t.id]; });
+
+        var rows;
+        if (pageRows.length === 0) {
+          rows = html`<tr class="${cn(T.tr, "hover:bg-transparent")}"><td colspan="8" class="${cn(T.td, "py-16")}">
+            <div class="flex flex-col items-center justify-center text-center">
+              <div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center mb-3">${raw(icon("Wrench", "w-5 h-5 text-[var(--primary)]"))}</div>
+              <p class="font-semibold text-[var(--foreground)]">No business types found</p>
+            </div></td></tr>`;
+        } else {
+          rows = pageRows.map(function (t) {
+            return html`<tr class="${T.tr}">
+              <td class="${cn(T.td, "w-10 px-4")}"><input type="checkbox" data-row-select="${t.id}"${raw(state.selected[t.id] ? " checked" : "")} class="w-4 h-4 rounded border-gray-300 text-[var(--primary)] focus:ring-[var(--primary)]" /></td>
+              <td class="${cn(T.td, "font-medium whitespace-nowrap")}">${t.name}</td>
+              <td class="${cn(T.td, "whitespace-nowrap")}">${t.sectorName}</td>
+              <td class="${cn(T.td, "whitespace-nowrap")}">${t.createdBy || "-"}</td>
+              <td class="${cn(T.td, "text-[0.85rem] whitespace-nowrap")}">${t.createdTime || "-"}</td>
+              <td class="${cn(T.td, "whitespace-nowrap")}">${t.updatedBy || "-"}</td>
+              <td class="${cn(T.td, "text-[0.85rem] whitespace-nowrap")}">${t.updatedTime || "-"}</td>
+              <td class="${T.td}">${raw(ui.badge(t.active ? "Active" : "Inactive", t.active ? "success" : "destructive", "px-3 py-1 rounded-md text-[0.75rem]"))}</td>
+              ${raw(ui.actionsTd(ui.rowActionsTrigger('data-ra="' + CRM.esc(t.id) + '"', "Actions for " + t.name)))}
+            </tr>`;
+          });
+        }
+
+        var nums = pageNumbers(totalPages, currentPage);
+        CRM.render(bodyEl, html`
+          <div class="w-full overflow-x-auto">
+            <div class="${T.wrap}"><table class="${cn(T.table, "min-w-full border-none shadow-none rounded-none")}">
+              <thead class="${T.thead}"><tr class="${cn(T.tr, "hover:bg-transparent")}">
+                <th class="${cn(T.th, "w-10 px-4")}"><input type="checkbox" data-select-all${raw(allChecked ? " checked" : "")} class="w-4 h-4 rounded border-gray-300 text-[var(--primary)] focus:ring-[var(--primary)]" /></th>
+                ${raw(ui.th("Business Type", "whitespace-nowrap"))}
+                ${raw(ui.th("Sector", "whitespace-nowrap"))}
+                ${raw(ui.th("Created By", "whitespace-nowrap"))}
+                ${raw(ui.th("Created Time", "whitespace-nowrap"))}
+                ${raw(ui.th("Updated By", "whitespace-nowrap"))}
+                ${raw(ui.th("Updated Time", "whitespace-nowrap"))}
+                ${raw(ui.th("Status", "whitespace-nowrap"))}
+                ${raw(ui.actionsTh())}
+              </tr></thead>
+              <tbody class="${T.tbody}">${rows}</tbody>
+            </table></div>
+          </div>
+          <div class="p-4 border-t border-[var(--border)] bg-[var(--card)] rounded-b-xl flex items-center justify-between gap-4">
+            <span class="text-[0.85rem] text-[var(--muted-foreground)]">${list.length === 0 ? "No results" : "Showing " + (startIdx + 1) + " - " + Math.min(startIdx + state.pageSize, list.length) + " of " + list.length + " records"}</span>
+            <div class="flex items-center gap-1">
+              <button type="button" data-page-go="${currentPage - 1}" class="${ui.btnClass("outline", "sm", "h-8 px-3 text-[var(--foreground)] font-medium")}"${raw(currentPage === 1 ? " disabled" : "")}>Previous</button>
+              ${nums.map(function (n) {
+                if (n === "...") return raw('<span class="w-8 flex items-center justify-center text-[var(--muted-foreground)]">...</span>');
+                var on = n === currentPage;
+                return html`<button type="button" data-page-go="${n}" class="${ui.btnClass(on ? "default" : "outline", "sm", on ? "h-8 w-8 p-0 bg-[var(--primary)] text-white font-bold shadow-sm" : "h-8 w-8 p-0 text-[var(--foreground)] font-medium border-none bg-transparent")}">${n}</button>`;
+              })}
+              <button type="button" data-page-go="${currentPage + 1}" class="${ui.btnClass("outline", "sm", "h-8 px-3 text-[var(--foreground)] font-medium")}"${raw(currentPage === totalPages ? " disabled" : "")}>Next</button>
+            </div>
+          </div>`);
       }
-      function openRename(title, initial, validate, onSave) {
-        var v = initial;
-        var m = ui.modal({ title: title });
-        var err = function () { return v.trim() === initial ? "" : validate(v.trim()); };
-        var paint = function () {
-          var e = err();
-          m.setBody(html`<label class="flex flex-col gap-1.5">
-            <span class="text-[0.85rem] font-bold">Name</span>
-            <input id="rename-input" aria-label="Name" class="${inputClass}" value="${v}" />
-            ${e ? html`<span class="text-[0.78rem] text-[var(--destructive)]">${e}</span>` : html`<span class="text-[0.78rem] text-[var(--muted-foreground)]">Customers that use the old name are updated too.</span>`}
-          </label>`);
-          m.setFooter(ui.button("Cancel", { variant: "outline", attrs: "data-cancel" }) +
-            ui.button("Save name", { disabled: !v.trim() || v.trim() === initial || !!e, attrs: "data-save" }));
-        };
-        paint();
-        var inp = m.body.querySelector("#rename-input");
-        inp.focus();
-        m.body.addEventListener("input", function (ev) { if (ev.target.id === "rename-input") { v = ev.target.value; paint(); } });
-        m.footer.addEventListener("click", function (ev) {
-          if (ev.target.closest("[data-cancel]")) m.close();
-          var b = ev.target.closest("[data-save]");
-          if (b && !b.disabled) { onSave(v.trim()); m.close(); }
+
+      /* ---------- BusinessTypeModal (create / edit) ---------- */
+      var inputClass = "w-full h-10 px-3 rounded-md border border-[var(--input)] bg-[var(--card)] text-[0.9rem] text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)] focus:ring-1 focus:ring-[var(--ring)] transition-colors";
+
+      function openTypeModal(mode, row) {
+        var ms = { mode: mode, row: row, values: null, errors: {}, isSaving: false };
+        var m = ui.modal({ title: mode === "edit" ? "Update Business Type" : "Create Business Type", maxWidth: "max-w-md", onBeforeClose: function () { return !ms.isSaving; } });
+
+        function reset() {
+          ms.values = ms.row ? { name: ms.row.name, sectorId: ms.row.sectorId } : { name: "", sectorId: "" };
+          ms.errors = {};
+          ms.isSaving = false;
+        }
+        function sectorName(id) { var s = ST.sectorsStore.get().filter(function (x) { return x.id === id; })[0]; return s ? s.name : "Select a sector"; }
+        function paintForm() {
+          var v = ms.values, e = ms.errors;
+          m.setBody(html`<form data-bt-form class="flex flex-col gap-5">
+            <div class="flex flex-col gap-1.5">
+              <label for="bt-name" class="text-[0.8rem] font-bold text-[var(--foreground)]">Business Type <span class="text-[var(--destructive)]">*</span></label>
+              <input id="bt-name" value="${v.name}" placeholder="Enter business type" class="${inputClass + " " + (e.name ? "border-[var(--destructive)]" : "")}" />
+              ${e.name ? html`<span class="text-[0.75rem] text-[var(--destructive)]">${e.name}</span>` : ""}
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label class="text-[0.8rem] font-bold text-[var(--foreground)]">Sector <span class="text-[var(--destructive)]">*</span></label>
+              ${raw(ui.select({ options: ["Select a sector"].concat(ST.sectorsStore.get().map(function (s) { return s.name; })), value: sectorName(v.sectorId), attrs: "data-bt-sector" }))}
+              ${e.sectorId ? html`<span class="text-[0.75rem] text-[var(--destructive)]">${e.sectorId}</span>` : ""}
+            </div>
+            <button type="submit" class="hidden" aria-hidden="true" tabindex="-1"></button>
+          </form>`);
+        }
+        function paintFooter() {
+          var isEdit = ms.mode === "edit";
+          m.setFooter(ui.button("Cancel", { variant: "outline", disabled: ms.isSaving, attrs: "data-cancel" }) +
+            ui.button(ms.isSaving ? icon("Loader2", "w-4 h-4 mr-2 animate-spin") + " Saving..." : isEdit ? "Update" : "Save",
+              { variant: "default", disabled: ms.isSaving, cls: "min-w-[120px]", attrs: "data-save" }));
+        }
+
+        function validate() {
+          var next = {}, v = ms.values;
+          var others = state.rows.filter(function (t) { return !ms.row || t.id !== ms.row.id; });
+          if (!v.name.trim()) next.name = "Business type is required";
+          else if (others.some(function (t) { return t.name.toLowerCase() === v.name.trim().toLowerCase(); })) next.name = "A business type with this name already exists";
+          if (!v.sectorId) next.sectorId = "Sector is required";
+          ms.errors = next;
+          return Object.keys(next).length === 0;
+        }
+        function submit() {
+          if (ms.isSaving) return;
+          if (!validate()) { paintForm(); CRM.toast.error("Please fix the highlighted fields"); return; }
+          ms.isSaving = true;
+          paintFooter();
+          setTimeout(function () {
+            var v = ms.values;
+            ms.isSaving = false;
+            if (ms.mode === "edit" && ms.row) { ST.moveBusinessType(ms.row.sectorId, ms.row.id, v.sectorId, v.name.trim()); CRM.toast.success("Business type updated successfully!"); }
+            else { ST.addBusinessType(v.sectorId, v.name.trim()); CRM.toast.success("Business type created successfully!"); }
+            state.rows = flatTypes();
+            m.close();
+            render();
+          }, 600);
+        }
+
+        reset();
+        paintForm();
+        paintFooter();
+        var first = m.body.querySelector("#bt-name");
+        if (first) first.focus();
+
+        m.body.addEventListener("input", function (e) {
+          if (e.target.id === "bt-name") ms.values.name = e.target.value;
+        });
+        m.body.addEventListener("crm:select", function (e) {
+          if (!e.target.closest("[data-bt-sector]")) return;
+          var s = ST.sectorsStore.get().filter(function (x) { return x.name === e.detail.value; })[0];
+          ms.values.sectorId = s ? s.id : "";
+        });
+        m.body.addEventListener("submit", function (e) { e.preventDefault(); submit(); });
+        m.footer.addEventListener("click", function (e) {
+          if (e.target.closest("[data-cancel]")) m.close();
+          else if (e.target.closest("[data-save]")) submit();
         });
       }
 
-      var rowActions = {};
-      function render() {
-        var customers = C.customersStore.get();
-        var sectors = ST.sectorsStore.get();
-        var filterSector = sectors.filter(function (s) { return s.id === state.sectorFilter; })[0];
-        var q = state.query.trim().toLowerCase();
-        var list = flatTypes().filter(function (x) {
-          if (filterSector && x.sector.id !== filterSector.id) return false;
-          return !q || x.type.name.toLowerCase().indexOf(q) >= 0 || x.sector.name.toLowerCase().indexOf(q) >= 0;
-        }).sort(function (a, b) { return a.sector.name.localeCompare(b.sector.name) || a.type.name.localeCompare(b.type.name); });
-        rowActions = {};
-
-        var rows = list.length === 0
-          ? '<tr class="' + cn(T.tr, "hover:bg-transparent") + '"><td colspan="5" class="' + cn(T.td, "py-16 text-center text-[0.88rem] text-[var(--muted-foreground)]") + '">No business types found.</td></tr>'
-          : list.map(function (x) {
-              var sector = x.sector, t = x.type;
-              var key = sector.id + ":" + t.id;
-              var n = ST.customersWithType(customers, sector.name, t.name);
-              var toggle = function () {
-                if (t.active && n > 0) {
-                  pending({ title: "Turn off " + t.name + "?", description: "It disappears from the business type picker.", impact: [n + " customer" + (n === 1 ? " keeps" : "s keep") + " it on their record"], label: "Turn off", danger: true, run: function () { ST.setBusinessTypeActive(sector.id, t.id, false); toast.success(t.name + " turned off"); } });
-                } else { ST.setBusinessTypeActive(sector.id, t.id, !t.active); toast.success(t.name + " turned " + (t.active ? "off" : "on")); }
-              };
-              rowActions[key] = [
-                { label: "Rename", icon: "Pencil", onSelect: function () { openRename("Rename business type in " + sector.name, t.name, function (v) { return typeNameError(sector.id, v); }, function (v) { ST.renameBusinessType(sector.id, t.id, v); toast.success("Renamed to " + v); }); } },
-                { label: t.active ? "Turn off" : "Turn on", icon: t.active ? "PowerOff" : "Power", danger: t.active, onSelect: toggle },
-              ];
-              return '<tr class="' + T.tr + '">' +
-                ui.td('<a href="' + CRM.href("/crm/settings/business-types?sector=" + sector.id) + '" class="text-[var(--primary)] hover:underline">' + esc(sector.name) + "</a>") +
-                ui.td('<span class="' + cn("font-semibold", !t.active && "text-[var(--muted-foreground)]") + '">' + esc(t.name) + "</span>") +
-                ui.td(String(n), "text-[0.88rem]") +
-                ui.td(ui.statusBadge(t.active ? "Active" : "Draft", t.active ? "On" : "Off")) +
-                ui.actionsTd(ui.rowActionsTrigger('data-ra="' + esc(key) + '"', "Actions for " + t.name)) + "</tr>";
-            }).join("");
-
-        var out = ui.pageHeader("Business Types", esc("Every business type offered across all sectors, in one list - matching the legacy flat page.")) +
-          (filterSector ? ui.alert({ tone: "info", cls: "mb-5", title: "Filtered to " + esc(filterSector.name),
-            actions: '<a href="' + CRM.href("/crm/settings/business-types") + '">' + ui.button("Clear filter", { size: "sm", variant: "outline" }) + "</a>" }) : "") +
-          '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm flex flex-col">' +
-          '<div class="p-4 border-b border-[var(--border)]">' + S.searchBox({ id: "bt-search", label: "Find a business type or sector", value: state.query, placeholder: "e.g. Pharmacy", width: "w-[320px]" }) + "</div>" +
-          '<div class="w-full overflow-x-auto"><div class="' + T.wrap + '"><table class="' + cn(T.table, "min-w-full border-none shadow-none rounded-none") + '">' +
-          '<thead class="' + T.thead + '"><tr class="' + cn(T.tr, "hover:bg-transparent") + '">' + ui.th("Sector") + ui.th("Business Type") + ui.th("Customers") + ui.th("Status") + ui.actionsTh() + "</tr></thead>" +
-          '<tbody class="' + T.tbody + '">' + rows + "</tbody></table></div></div>" +
-          '<div class="p-4 border-t border-[var(--border)] bg-[var(--background)] rounded-b-xl max-w-lg flex flex-col gap-2">' +
-          '<span class="text-[0.82rem] font-bold">Add a business type</span>' +
-          '<div class="grid grid-cols-[1fr_1fr_auto] gap-2 items-start">' +
-          ui.select({ ariaLabel: "Sector", placeholder: "Choose a sector", value: (sectors.filter(function (s) { return s.id === state.add.sectorId; })[0] || {}).name || "", options: sectors.map(function (s) { return s.name; }), attrs: "data-add-sector" }) +
-          '<input aria-label="New business type" id="bt-add" value="' + esc(state.add.name.v) + '" placeholder="Business type name" class="h-10 px-3 rounded-md border-[1.5px] border-[var(--input)] bg-[var(--background)] text-[0.9rem] focus:outline-none focus:border-[var(--ring)]" />' +
-          ui.button(" Add", { variant: "outline", icon: "Plus", iconCls: "w-4 h-4 mr-1", disabled: !state.add.sectorId || !state.add.name.v.trim(), attrs: "data-add-btn" }) + "</div>" +
-          (state.add.name.err ? '<span class="text-[0.78rem] text-[var(--destructive)]">' + esc(state.add.name.err) + "</span>" : "") +
-          "</div></div>";
-        CRM.render(root, out);
-      }
-
-      function submitAdd() {
-        var e = typeNameError(state.add.sectorId, state.add.name.v.trim());
-        if (e) { state.add.name.err = e; render(); return; }
-        var sector = ST.sectorsStore.get().filter(function (s) { return s.id === state.add.sectorId; })[0];
-        var v = state.add.name.v.trim();
-        state.add.name = { v: "", err: "" };
-        ST.addBusinessType(sector.id, v);
-        toast.success(v + " added to " + sector.name);
-        render();
-      }
-
+      /* ---------- Events ---------- */
+      var byId = function (id) { return state.rows.find(function (t) { return t.id === id; }); };
       root.addEventListener("input", function (e) {
-        if (e.target.id === "bt-search") { state.query = e.target.value; render(); }
-        else if (e.target.id === "bt-add") { state.add.name.v = e.target.value; state.add.name.err = ""; render(); }
+        if (e.target.getAttribute("data-keep") !== "bt-name-filter") return;
+        state.nameQuery = e.target.value;
+        state.page = 1;
+        render();
       });
-      root.addEventListener("keydown", function (e) {
-        if (e.target.id === "bt-add" && e.key === "Enter") { e.preventDefault(); submitAdd(); }
+      root.addEventListener("change", function (e) {
+        var t;
+        if ((t = e.target.closest("[data-row-select]"))) { state.selected[t.getAttribute("data-row-select")] = t.checked; return; }
+        if (e.target.closest("[data-select-all]")) {
+          var list = filtered(), totalPages = Math.max(1, Math.ceil(list.length / state.pageSize)), currentPage = Math.min(state.page, totalPages);
+          var pageRows = list.slice((currentPage - 1) * state.pageSize, (currentPage - 1) * state.pageSize + state.pageSize);
+          var on = e.target.checked;
+          pageRows.forEach(function (t) { state.selected[t.id] = on; });
+          render();
+        }
       });
       root.addEventListener("crm:select", function (e) {
-        if (!e.target.closest("[data-add-sector]")) return;
-        var sector = ST.sectorsStore.get().filter(function (s) { return s.name === e.detail.value; })[0];
-        state.add.sectorId = sector ? sector.id : "";
-        render();
+        var t;
+        if ((t = e.target.closest("[data-bt-sector-filter]"))) { state.sectorFilter = e.detail.value; state.page = 1; render(); return; }
+        if ((t = e.target.closest("[data-bt-status]"))) { state.status = e.detail.value; state.page = 1; render(); return; }
+        if ((t = e.target.closest("[data-bt-size]"))) {
+          state.pageSize = e.detail.value === "All" ? filtered().length || 10 : Number(e.detail.value);
+          state.page = 1;
+          ui.setSelect(t, String(state.pageSize));
+          render();
+          return;
+        }
       });
       root.addEventListener("click", function (e) {
         var t;
-        if (e.target.closest("[data-add-btn]")) { submitAdd(); return; }
-        if ((t = e.target.closest("[data-ra]"))) { ui.rowActions(t, rowActions[t.getAttribute("data-ra")] || []); return; }
+        if (e.target.closest("[data-create]")) { openTypeModal("create", null); return; }
+        if ((t = e.target.closest("[data-page-go]"))) { if (!t.disabled) { state.page = Number(t.getAttribute("data-page-go")); render(); } return; }
+        if ((t = e.target.closest("[data-ra]"))) {
+          var row = byId(t.getAttribute("data-ra"));
+          ui.rowActions(t, [
+            { label: "Edit", icon: "Pencil", onSelect: function () { openTypeModal("edit", row); } },
+            { label: row.active ? "Turn off" : "Turn on", icon: row.active ? "PowerOff" : "Power", danger: row.active, onSelect: function () { ST.setBusinessTypeActive(row.sectorId, row.id, !row.active); state.rows = flatTypes(); render(); } },
+          ]);
+          return;
+        }
         if (e.target.closest("[data-stop]")) return;
       });
 
-      CRM.watch([ST.sectorsStore, C.customersStore], render);
+      render();
     });
   </script>
 </body>

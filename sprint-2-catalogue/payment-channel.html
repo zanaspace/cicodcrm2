@@ -14,90 +14,267 @@
   <script src="../assets/js/icons.js"></script>
   <script src="../assets/js/data.js"></script>
   <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/product-management-data.js"></script>
   <script src="../assets/js/shared/settings-shared.js"></script>
 </head>
-<!-- Legacy flow restored: /crm/payment-channel, its own flat Settings > Business Setup page
-     (previously merged into the "Reference data" hub's Payment methods tab; the old CRM had a single
-     channel, "WEB" - this list is what it should have been connected to). -->
+<!-- Next.js: src/app/crm/settings/components/PaymentChannelView.tsx (route "/crm/settings/payment-channel")
+     Legacy CRM: Settings > Payment Channel (/crm/payment-channel). Filter By: Channel Name, Status, Show records.
+     Table: Channel Name, Description, Created By, Created Time, Updated By, Updated Time, Status, Actions.
+     Billing's existing methods (Card, Bank transfer, POS, Cash, Cheque) are what the legacy single "WEB" channel
+     should have been connected to — their "reference required" / "offered" switches live inside the Update dialog. -->
 <body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/settings/payment-channel">
-  <div id="page" class="max-w-[1200px] w-full mx-auto"></div>
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
 
   <script>
     CRM.page(function (root) {
-      var ui = CRM.ui, cn = CRM.cn, T = ui.T, esc = CRM.esc;
-      var S = CRM.settingsShared;
-      var ST = CRM.lib("mock/settings"), B = CRM.lib("mock/billing");
-      var toast = CRM.toast;
+      var html = CRM.html, ui = CRM.ui, cn = CRM.cn, T = ui.T, raw = CRM.raw, icon = CRM.icon, PM = CRM.pm;
+      var ST = CRM.lib("mock/settings"), S = CRM.settingsShared;
 
-      var switches = {};
-      var isLocalToggle = false;
+      var state = {
+        methods: ST.paymentMethodsStore.get().slice(),
+        nameQuery: "", status: "All",
+        pageSize: 10, page: 1,
+      };
 
-      function render() {
-        if (isLocalToggle) {
-          isLocalToggle = false;
-          return;
-        }
-        var methods = ST.paymentMethodsStore.get(), payments = B.paymentsStore.get();
-        switches = {};
-        var rows = methods.map(function (m) {
-          var n = payments.filter(function (p) { return p.method === m.id; }).length;
-          switches["ref:" + m.id] = function () { 
-            var cur = ST.paymentMethodsStore.get().find(function (x) { return x.id === m.id; });
-            var v = cur ? !cur.requiresReference : !m.requiresReference;
-            ST.updatePaymentMethod(m.id, { requiresReference: v }); 
-            toast.success(m.id + ": reference " + (v ? "required" : "optional")); 
-          };
-          switches["on:" + m.id] = function () { 
-            var cur = ST.paymentMethodsStore.get().find(function (x) { return x.id === m.id; });
-            var v = cur ? !cur.enabled : !m.enabled;
-            ST.updatePaymentMethod(m.id, { enabled: v }); 
-            toast.success(m.id + " " + (v ? "offered" : "no longer offered") + " when recording payments"); 
-          };
-          return '<tr class="' + T.tr + '">' +
-            ui.td('<div class="font-semibold">' + esc(m.id) + "</div>" + (m.online ? ui.badge("Online", "info", "mt-1") : ui.badge("Recorded by staff", "muted", "mt-1"))) +
-            ui.td(esc(m.hint), "text-[0.86rem] text-[var(--muted-foreground)] max-w-[320px]") +
-            ui.td(String(n), "text-[0.88rem]") +
-            ui.td(m.online ? '<span class="text-[0.85rem] text-[var(--muted-foreground)]">From the gateway</span>' : S.switch(m.requiresReference, m.id + " reference required", false, 'data-sw="ref:' + esc(m.id) + '"')) +
-            ui.td(S.switch(m.enabled, m.id + " offered", m.online, 'data-sw="on:' + esc(m.id) + '"')) + "</tr>";
-        }).join("");
-
-        var out = ui.pageHeader("Payment Channel", esc("The channels customers and staff can pay through.")) +
-          ui.alert({ tone: "info", cls: "mb-6", title: "Billing uses this list",
-            actions: '<a href="' + CRM.href("/crm/billing/collections") + '">' + ui.button("Open Collections", { size: "sm", variant: "outline" }) + "</a>",
-            body: "<em>Record offline payment</em> offers the switched-on offline methods and asks for a reference when the method needs one. The old CRM had a single channel, &ldquo;WEB&rdquo;." }) +
-          '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">' +
-          '<div class="w-full overflow-x-auto"><div class="' + T.wrap + '"><table class="' + cn(T.table, "min-w-full border-none shadow-none rounded-none") + '">' +
-          '<thead class="' + T.thead + '"><tr class="' + cn(T.tr, "hover:bg-transparent") + '">' + ui.th("Method") + ui.th("How it's paid") + ui.th("Payments recorded") + ui.th("Reference required") + ui.th("Offered") + "</tr></thead>" +
-          '<tbody class="' + T.tbody + '">' + rows + "</tbody></table></div></div></div>" +
-          '<p class="mt-3 text-[0.8rem] text-[var(--muted-foreground)]">Card can&apos;t be switched off here: it is how customers pay online.</p>';
-        CRM.render(root, out);
+      function filtered() {
+        return state.methods.filter(function (m) {
+          if (state.nameQuery.trim() && String(m.id).toLowerCase().indexOf(state.nameQuery.trim().toLowerCase()) < 0) return false;
+          if (state.status === "Active" && !m.enabled) return false;
+          if (state.status === "Inactive" && m.enabled) return false;
+          return true;
+        });
+      }
+      function pageNumbers(totalPages, currentPage) {
+        var out = [];
+        if (totalPages <= 7) { for (var i = 1; i <= totalPages; i++) out.push(i); return out; }
+        var sorted = [1, totalPages, currentPage - 1, currentPage, currentPage + 1]
+          .filter(function (n, i, a) { return n >= 1 && n <= totalPages && a.indexOf(n) === i; }).sort(function (a, b) { return a - b; });
+        sorted.forEach(function (n, i) { if (i > 0 && n - sorted[i - 1] > 1) out.push("..."); out.push(n); });
+        return out;
       }
 
+      /* ---------- Static frame: header + filters ---------- */
+      CRM.render(root, html`
+        <div class="flex items-center justify-between mb-8">
+          <h1 class="text-3xl font-heading font-extrabold text-[var(--foreground)] tracking-tight">Payment Channel</h1>
+          ${raw(ui.button("Create Payment Channel", { variant: "default", icon: "Plus", attrs: "data-create" }))}
+        </div>
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm flex flex-col">
+          <div class="p-6 border-b border-[var(--border)] bg-[var(--card)] rounded-t-xl">
+            <div class="text-[0.85rem] font-bold text-[var(--destructive)] mb-3">Filter By</div>
+            <div class="flex items-end gap-6 flex-wrap">
+              <div class="flex flex-col gap-1.5">
+                <label class="text-[0.85rem] font-bold text-[var(--foreground)]">Channel Name</label>
+                <input type="text" data-keep="pch-name-filter" placeholder="Search.."
+                  class="w-[220px] h-10 px-3 rounded-md border border-[var(--input)] bg-[var(--card)] text-[0.9rem] text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)]" />
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label class="text-[0.85rem] font-bold text-[var(--foreground)]">Status</label>
+                ${raw(ui.select({ value: state.status, options: ["All", "Active", "Inactive"], cls: "w-[140px] h-10", attrs: "data-pch-status" }))}
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label class="text-[0.85rem] font-bold text-[var(--foreground)]">Show records</label>
+                ${raw(ui.select({ value: String(state.pageSize), options: ["All", "10", "25", "50", "100"], cls: "w-[120px] h-10", attrs: "data-pch-size" }))}
+              </div>
+            </div>
+          </div>
+          <div id="pch-body"></div>
+        </div>`);
+      var bodyEl = CRM.$("#pch-body", root);
+
+      function render() {
+        var list = filtered();
+        var totalPages = Math.max(1, Math.ceil(list.length / state.pageSize));
+        var currentPage = Math.min(state.page, totalPages);
+        var startIdx = (currentPage - 1) * state.pageSize;
+        var pageRows = list.slice(startIdx, startIdx + state.pageSize);
+
+        var rows;
+        if (pageRows.length === 0) {
+          rows = html`<tr class="${cn(T.tr, "hover:bg-transparent")}"><td colspan="8" class="${cn(T.td, "py-16")}">
+            <div class="flex flex-col items-center justify-center text-center">
+              <div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center mb-3">${raw(icon("Wrench", "w-5 h-5 text-[var(--primary)]"))}</div>
+              <p class="font-semibold text-[var(--foreground)]">No payment channels found</p>
+            </div></td></tr>`;
+        } else {
+          rows = pageRows.map(function (m) {
+            return html`<tr class="${T.tr}">
+              <td class="${cn(T.td, "font-medium whitespace-nowrap")}">${m.id}</td>
+              <td class="${cn(T.td, "text-[0.85rem] text-[var(--foreground)] max-w-[320px]")}"><span class="line-clamp-2" title="${m.description}">${m.description || "-"}</span></td>
+              <td class="${cn(T.td, "whitespace-nowrap")}">${m.createdBy}</td>
+              <td class="${cn(T.td, "text-[0.85rem] whitespace-nowrap")}">${m.createdTime}</td>
+              <td class="${cn(T.td, "whitespace-nowrap")}">${m.updatedBy || "-"}</td>
+              <td class="${cn(T.td, "text-[0.85rem] whitespace-nowrap")}">${m.updatedTime || "-"}</td>
+              <td class="${T.td}">${raw(ui.badge(m.enabled ? "Active" : "Inactive", m.enabled ? "success" : "destructive", "px-3 py-1 rounded-md text-[0.75rem]"))}</td>
+              ${raw(ui.actionsTd(ui.rowActionsTrigger('data-ra="' + CRM.esc(m.id) + '"', "Actions for " + m.id)))}
+            </tr>`;
+          });
+        }
+
+        var nums = pageNumbers(totalPages, currentPage);
+        CRM.render(bodyEl, html`
+          <div class="w-full overflow-x-auto">
+            <div class="${T.wrap}"><table class="${cn(T.table, "min-w-full border-none shadow-none rounded-none")}">
+              <thead class="${T.thead}"><tr class="${cn(T.tr, "hover:bg-transparent")}">
+                ${raw(ui.th("Channel Name", "whitespace-nowrap"))}
+                ${raw(ui.th("Description", "whitespace-nowrap"))}
+                ${raw(ui.th("Created By", "whitespace-nowrap"))}
+                ${raw(ui.th("Created Time", "whitespace-nowrap"))}
+                ${raw(ui.th("Updated By", "whitespace-nowrap"))}
+                ${raw(ui.th("Updated Time", "whitespace-nowrap"))}
+                ${raw(ui.th("Status", "whitespace-nowrap"))}
+                ${raw(ui.actionsTh())}
+              </tr></thead>
+              <tbody class="${T.tbody}">${rows}</tbody>
+            </table></div>
+          </div>
+          <div class="p-4 border-t border-[var(--border)] bg-[var(--card)] rounded-b-xl flex items-center justify-between gap-4">
+            <span class="text-[0.85rem] text-[var(--muted-foreground)]">${list.length === 0 ? "No results" : "Showing " + (startIdx + 1) + " - " + Math.min(startIdx + state.pageSize, list.length) + " of " + list.length + " records"}</span>
+            <div class="flex items-center gap-1">
+              <button type="button" data-page-go="${currentPage - 1}" class="${ui.btnClass("outline", "sm", "h-8 px-3 text-[var(--foreground)] font-medium")}"${raw(currentPage === 1 ? " disabled" : "")}>Previous</button>
+              ${nums.map(function (n) {
+                if (n === "...") return raw('<span class="w-8 flex items-center justify-center text-[var(--muted-foreground)]">...</span>');
+                var on = n === currentPage;
+                return html`<button type="button" data-page-go="${n}" class="${ui.btnClass(on ? "default" : "outline", "sm", on ? "h-8 w-8 p-0 bg-[var(--primary)] text-white font-bold shadow-sm" : "h-8 w-8 p-0 text-[var(--foreground)] font-medium border-none bg-transparent")}">${n}</button>`;
+              })}
+              <button type="button" data-page-go="${currentPage + 1}" class="${ui.btnClass("outline", "sm", "h-8 px-3 text-[var(--foreground)] font-medium")}"${raw(currentPage === totalPages ? " disabled" : "")}>Next</button>
+            </div>
+          </div>`);
+      }
+
+      /* ---------- PaymentChannelModal (create / edit; existing reference/offered switches live here too) ---------- */
+      var inputClass = "w-full h-10 px-3 rounded-md border border-[var(--input)] bg-[var(--card)] text-[0.9rem] text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)] focus:ring-1 focus:ring-[var(--ring)] transition-colors";
+
+      function openChannelModal(mode, channel) {
+        var ms = { mode: mode, channel: channel, values: null, errors: {}, isSaving: false };
+        var m = ui.modal({ title: mode === "edit" ? "Update Payment Channel" : "Create Payment Channel", maxWidth: "max-w-md", onBeforeClose: function () { return !ms.isSaving; } });
+
+        function reset() {
+          ms.values = ms.channel ? { name: String(ms.channel.id), description: ms.channel.description } : { name: "", description: "" };
+          ms.errors = {};
+          ms.isSaving = false;
+        }
+        function current() { return ms.channel ? state.methods.find(function (x) { return x.id === ms.channel.id; }) || ms.channel : null; }
+        function paintForm() {
+          var v = ms.values, e = ms.errors, isEdit = ms.mode === "edit", c = current();
+          var isOnline = isEdit && c && c.online;
+          m.setBody(html`<form data-pch-form class="flex flex-col gap-5">
+            <div class="flex flex-col gap-1.5">
+              <label for="pch-name" class="text-[0.8rem] font-bold text-[var(--foreground)]">Payment Channel Name <span class="text-[var(--destructive)]">*</span></label>
+              <input id="pch-name" value="${v.name}" ${raw(isOnline ? "disabled" : "")} title="${isOnline ? "The gateway-linked channel can't be renamed" : ""}" placeholder="Enter Payment Channel Name" class="${inputClass + " " + (e.name ? "border-[var(--destructive)]" : "")}" />
+              ${e.name ? html`<span class="text-[0.75rem] text-[var(--destructive)]">${e.name}</span>` : ""}
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label for="pch-desc" class="text-[0.8rem] font-bold text-[var(--foreground)]">Description</label>
+              <textarea id="pch-desc" rows="3" placeholder="Enter description"
+                class="w-full p-3 rounded-md border border-[var(--input)] bg-[var(--card)] text-[0.9rem] text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)] focus:ring-1 focus:ring-[var(--ring)] resize-none transition-colors">${v.description}</textarea>
+            </div>
+            ${isEdit && c && !c.online ? raw(html`<div class="flex flex-col gap-3 pt-3 border-t border-[var(--border)]">
+              <label class="flex items-center justify-between gap-3 text-[0.85rem] font-semibold">Reference required
+                ${raw(S.switch(c.requiresReference, "Reference required", false, 'data-sw="ref"'))}
+              </label>
+              <label class="flex items-center justify-between gap-3 text-[0.85rem] font-semibold">Offered when recording payments
+                ${raw(S.switch(c.enabled, "Offered", false, 'data-sw="offer"'))}
+              </label>
+            </div>`.toString()) : ""}
+            <button type="submit" class="hidden" aria-hidden="true" tabindex="-1"></button>
+          </form>`);
+        }
+        function paintFooter() {
+          var isEdit = ms.mode === "edit";
+          m.setFooter(ui.button("Cancel", { variant: "outline", disabled: ms.isSaving, attrs: "data-cancel" }) +
+            ui.button(ms.isSaving ? icon("Loader2", "w-4 h-4 mr-2 animate-spin") + " Saving..." : isEdit ? "Update" : "Save",
+              { variant: "default", disabled: ms.isSaving, cls: "min-w-[120px]", attrs: "data-save" }));
+        }
+
+        function validate() {
+          var next = {}, v = ms.values;
+          var others = state.methods.filter(function (x) { return !ms.channel || x.id !== ms.channel.id; });
+          if (!v.name.trim()) next.name = "Payment channel name is required";
+          else if (others.some(function (x) { return String(x.id).toLowerCase() === v.name.trim().toLowerCase(); })) next.name = "A payment channel with this name already exists";
+          ms.errors = next;
+          return Object.keys(next).length === 0;
+        }
+        function submit() {
+          if (ms.isSaving) return;
+          if (!validate()) { paintForm(); CRM.toast.error("Please fix the highlighted fields"); return; }
+          ms.isSaving = true;
+          paintFooter();
+          setTimeout(function () {
+            var v = ms.values;
+            ms.isSaving = false;
+            if (ms.mode === "edit" && ms.channel) { ST.updatePaymentMethod(ms.channel.id, { description: v.description.trim() }); CRM.toast.success("Payment channel updated successfully!"); }
+            else { ST.createPaymentChannel({ name: v.name.trim(), description: v.description.trim() }); CRM.toast.success("Payment channel created successfully!"); }
+            state.methods = ST.paymentMethodsStore.get().slice();
+            m.close();
+            render();
+          }, 600);
+        }
+
+        reset();
+        paintForm();
+        paintFooter();
+        var first = m.body.querySelector("#pch-name");
+        if (first) first.focus();
+
+        m.body.addEventListener("input", function (e) {
+          var t = e.target;
+          if (t.id === "pch-name") ms.values.name = t.value;
+          else if (t.id === "pch-desc") ms.values.description = t.value;
+        });
+        m.body.addEventListener("submit", function (e) { e.preventDefault(); submit(); });
+        m.body.addEventListener("click", function (e) {
+          var t = e.target.closest("[data-sw]");
+          if (!t || !ms.channel) return;
+          var key = t.getAttribute("data-sw");
+          if (key === "ref") ST.updatePaymentMethod(ms.channel.id, { requiresReference: !current().requiresReference });
+          else if (key === "offer") ST.updatePaymentMethod(ms.channel.id, { enabled: !current().enabled });
+          state.methods = ST.paymentMethodsStore.get().slice();
+          paintForm();
+          render();
+        });
+        m.footer.addEventListener("click", function (e) {
+          if (e.target.closest("[data-cancel]")) m.close();
+          else if (e.target.closest("[data-save]")) submit();
+        });
+      }
+
+      /* ---------- Events ---------- */
+      var byId = function (id) { return state.methods.find(function (m) { return m.id === id; }); };
+      root.addEventListener("input", function (e) {
+        if (e.target.getAttribute("data-keep") !== "pch-name-filter") return;
+        state.nameQuery = e.target.value;
+        state.page = 1;
+        render();
+      });
+      root.addEventListener("crm:select", function (e) {
+        var t;
+        if ((t = e.target.closest("[data-pch-status]"))) { state.status = e.detail.value; state.page = 1; render(); return; }
+        if ((t = e.target.closest("[data-pch-size]"))) {
+          state.pageSize = e.detail.value === "All" ? filtered().length || 10 : Number(e.detail.value);
+          state.page = 1;
+          ui.setSelect(t, String(state.pageSize));
+          render();
+          return;
+        }
+      });
       root.addEventListener("click", function (e) {
         var t;
-        if ((t = e.target.closest("[data-sw]"))) { 
-          if (t.disabled) return;
-          var key = t.getAttribute("data-sw");
-          var fn = switches[key];
-          if (fn) {
-            // Animate toggle smoothly in place
-            var isChecked = t.getAttribute("aria-checked") === "true";
-            var next = !isChecked;
-            t.setAttribute("aria-checked", String(next));
-            t.style.backgroundColor = next ? 'var(--primary, #0c1a2e)' : 'var(--input, #d3d9e2)';
-            var knob = t.querySelector("span");
-            if (knob) {
-              knob.style.transform = next ? 'translateX(24px)' : 'translateX(4px)';
-            }
-            isLocalToggle = true;
-            fn(); 
-          }
-          return; 
+        if (e.target.closest("[data-create]")) { openChannelModal("create", null); return; }
+        if ((t = e.target.closest("[data-page-go]"))) { if (!t.disabled) { state.page = Number(t.getAttribute("data-page-go")); render(); } return; }
+        if ((t = e.target.closest("[data-ra]"))) {
+          var m = byId(t.getAttribute("data-ra"));
+          ui.rowActions(t, [
+            { label: "Edit", icon: "Pencil", onSelect: function () { openChannelModal("edit", m); } },
+            ...(m.online ? [] : [{ label: m.enabled ? "Turn off" : "Turn on", icon: m.enabled ? "PowerOff" : "Power", danger: m.enabled,
+              onSelect: function () { ST.updatePaymentMethod(m.id, { enabled: !m.enabled }); state.methods = ST.paymentMethodsStore.get().slice(); render(); } }]),
+          ]);
+          return;
         }
         if (e.target.closest("[data-stop]")) return;
       });
 
-      CRM.watch([ST.paymentMethodsStore, B.paymentsStore], render);
+      render();
     });
   </script>
 </body>

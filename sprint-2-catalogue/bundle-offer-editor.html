@@ -36,6 +36,7 @@
           productOfferSelections: [], subscriptionType: "PER_USER", pricingOptions: [],
           userLicenseMin: 1, userLicenseMax: 10, storageGb: 50, hasTrial: false,
           trialDurationDays: 14, downgradeToOfferId: "",
+          isRecommended: false, priority: 1,
         };
       }
 
@@ -104,6 +105,7 @@
           userLicenseMin: Number(b.userLicenseMin) || 1, userLicenseMax: Number(b.userLicenseMax) || 1, storageGb: Number(b.storageGb) || 0, hasTrial: b.hasTrial,
           trialDurationDays: b.hasTrial ? (Number(b.trialDurationDays) || 0) : 0,
           downgradeToOfferId: b.hasTrial ? b.downgradeToOfferId : "",
+          isRecommended: b.isRecommended, priority: Number(b.priority) || 1,
         };
         if (isNew) {
           var row = Object.assign({ id: "bo-" + Date.now() }, clean, { createdBy: CRM.fmt.CURRENT_USER, createdTime: PM.formatNow(), updatedBy: "", updatedTime: "", status: "Active", webVisibility: true });
@@ -150,7 +152,6 @@
         if (step === 1) {
           var products = PM.useProducts();
           return E.card("Product Offer Selection", "Layers", '<span class="text-[0.8rem] text-[var(--muted-foreground)]">No limit per product</span>', html`<div class="flex flex-col gap-3">
-            ${b.productOfferSelections.length === 0 ? '<p class="text-[0.85rem] text-[var(--muted-foreground)] m-0">No product offer added yet.</p>' : ""}
             ${b.productOfferSelections.map(function (sel, i) {
               var offers = sel.product ? PM.singleOffersForProduct(sel.product) : [];
               var selectedOffer = offers.filter(function (o2) { return o2.id === sel.offerId; })[0];
@@ -171,7 +172,7 @@
           ${raw(E.card("Subscription Options & Limits", "Banknote", "", html`<div class="flex flex-col gap-5">
             ${raw(E.field({ label: "Subscription Type", required: true, error: e.subscriptionType, cls: "max-w-sm" },
               ui.select({ options: PM.SUBSCRIPTION_TYPES.map(function (t) { return PM.SUBSCRIPTION_TYPE_LABEL[t]; }), value: PM.SUBSCRIPTION_TYPE_LABEL[b.subscriptionType], attrs: "data-subscription-type" })))}
-            ${raw(E.pricingMatrix(b.pricingOptions, PM.subscriptionTypeToBillingModel(b.subscriptionType)))}
+            ${raw(E.pricingMatrix(b.pricingOptions, PM.subscriptionTypeToBillingModel(b.subscriptionType), root))}
             <div class="grid grid-cols-3 gap-5 mt-2">
               ${raw(E.field({ label: "User License Min" }, '<input id="lic-min" type="number" min="1" class="' + inputClass + '" value="' + CRM.esc(b.userLicenseMin) + '" />'))}
               ${raw(E.field({ label: "User License Max", error: e.userLicenseMax }, '<input id="lic-max" type="number" min="1" class="' + inputClass + '" value="' + CRM.esc(b.userLicenseMax) + '" />'))}
@@ -187,6 +188,11 @@
             <p class="text-[0.8rem] text-[var(--muted-foreground)] pl-1 m-0">
               Applies to any plan with trial enabled — not only the free plan. When the trial period above elapses without the subscriber upgrading, they are automatically moved to the plan selected here. Leave this as "No automatic downgrade" to only notify the subscriber instead.
             </p>` : ""}
+          </div>`.s))}
+
+          ${raw(E.card("Other Information", "Gift", "", html`<div class="flex flex-col gap-4">
+            ${raw(E.switchRow("recommended", "Recommended offer", "Is this a recommended bundle offer?", b.isRecommended))}
+            ${raw(E.field({ label: "Priority", hint: "Lower numbers appear first." }, '<input id="bundle-priority" type="number" min="1" class="' + cn(inputClass, "w-32") + '" value="' + CRM.esc(b.priority) + '" />'))}
           </div>`.s))}
         </div>`.s;
       }
@@ -235,6 +241,7 @@
         else if (t.id === "lic-max") set("userLicenseMax", Number(t.value));
         else if (t.id === "storage-gb") set("storageGb", Number(t.value));
         else if (t.id === "trial-days") set("trialDurationDays", Number(t.value));
+        else if (t.id === "bundle-priority") set("priority", Math.max(1, Number(t.value)));
       });
       root.addEventListener("crm:select", function (e) {
         var t;
@@ -282,9 +289,16 @@
         if ((t = e.target.closest("[data-switch-knob], [role='switch']"))) {
           e.preventDefault();
           e.stopPropagation();
-          var nextVal = !s.b.hasTrial;
-          set("hasTrial", nextVal);
-          CRM.toast.success("Available for trial is now " + (nextVal ? "enabled" : "disabled"));
+          var key = t.getAttribute("data-switch-knob") || "trial";
+          if (key === "recommended") {
+            var nextRec = !s.b.isRecommended;
+            set("isRecommended", nextRec);
+            CRM.toast.success("Recommended offer is now " + (nextRec ? "enabled" : "disabled"));
+          } else {
+            var nextVal = !s.b.hasTrial;
+            set("hasTrial", nextVal);
+            CRM.toast.success("Available for trial is now " + (nextVal ? "enabled" : "disabled"));
+          }
           return;
         }
         if (e.target.closest('[data-act="save"]')) save();
@@ -293,9 +307,16 @@
       root.addEventListener("keydown", function (e) {
         if ((e.key === "Enter" || e.key === " ") && e.target.closest("[data-switch-knob], [role='switch']")) {
           e.preventDefault();
-          var nextVal = !s.b.hasTrial;
-          set("hasTrial", nextVal);
-          CRM.toast.success("Available for trial is now " + (nextVal ? "enabled" : "disabled"));
+          var key = e.target.closest("[data-switch-knob], [role='switch']").getAttribute("data-switch-knob") || "trial";
+          if (key === "recommended") {
+            var nextRec = !s.b.isRecommended;
+            set("isRecommended", nextRec);
+            CRM.toast.success("Recommended offer is now " + (nextRec ? "enabled" : "disabled"));
+          } else {
+            var nextVal = !s.b.hasTrial;
+            set("hasTrial", nextVal);
+            CRM.toast.success("Available for trial is now " + (nextVal ? "enabled" : "disabled"));
+          }
         }
       });
       E.bindPricingMatrix(root, function () { return s.b.pricingOptions; }, function (p) { set("pricingOptions", p); });

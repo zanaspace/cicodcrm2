@@ -14,125 +14,248 @@
   <script src="../assets/js/icons.js"></script>
   <script src="../assets/js/data.js"></script>
   <script src="../assets/js/core.js"></script>
-  <script src="../assets/js/shared/editor.js"></script>
-  <script src="../assets/js/shared/settings-shared.js"></script>
+  <script src="../assets/js/shared/product-management-data.js"></script>
 </head>
-<!-- Legacy flow restored: /crm/business-sector, its own flat Settings > Business Setup page
-     (previously merged into the "Reference data" hub's Sectors & business types tab, src/app/crm/settings/components/ReferenceView.tsx).
-     Business types now live on their own page (Business Types), linked via "Manage business types" -
-     matching the legacy IA where the two were "on two separate pages". -->
+<!-- Next.js: src/app/crm/settings/business-sectors/page.tsx + components/BusinessSectorModal.tsx  (route "/crm/settings/business-sectors")
+     Legacy CRM: Settings > Business Sector (/crm/business-sector). Filter By: Business sector, Status, Show records.
+     Table: (select) Sector Name, Created By, Created Time, Updated By, Updated Time, Status, Actions. -->
 <body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/settings/business-sectors">
-  <div id="page" class="max-w-[1200px] w-full mx-auto"></div>
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
 
   <script>
     CRM.page(function (root) {
-      var html = CRM.html, ui = CRM.ui, cn = CRM.cn, T = ui.T, raw = CRM.raw, icon = CRM.icon, esc = CRM.esc;
-      var S = CRM.settingsShared, inputClass = CRM.editor.inputClass;
-      var ST = CRM.lib("mock/settings"), C = CRM.lib("mock/customers");
-      var toast = CRM.toast;
+      var html = CRM.html, ui = CRM.ui, cn = CRM.cn, T = ui.T, raw = CRM.raw, icon = CRM.icon, PM = CRM.pm;
+      var ST = CRM.lib("mock/settings");
 
-      var state = { query: "", add: { v: "", err: "" } };
+      var state = {
+        sectors: ST.sectorsStore.get().slice(),
+        nameQuery: "", status: "All",
+        pageSize: 10, page: 1,
+        selected: {},
+      };
 
-      var nameError = function (v) { return !v ? "Enter a name" : ST.sectorsStore.get().some(function (s) { return ST.sameName(s.name, v); }) ? "A sector with this name exists" : ""; };
-
-      function pending(p) {
-        ui.confirm({ tone: p.danger ? "danger" : "primary", icon: "PowerOff", title: p.title, description: esc(p.description), impact: p.impact, confirmLabel: p.label || "Confirm" })
-          .then(function (r) { if (r) p.run(); });
+      function filtered() {
+        return state.sectors.filter(function (s) {
+          if (state.nameQuery.trim() && s.name.toLowerCase().indexOf(state.nameQuery.trim().toLowerCase()) < 0) return false;
+          if (state.status === "Active" && !s.active) return false;
+          if (state.status === "Inactive" && s.active) return false;
+          return true;
+        });
       }
-      function openRename(title, initial, validate, onSave) {
-        var v = initial;
-        var m = ui.modal({ title: title });
-        var err = function () { return v.trim() === initial ? "" : validate(v.trim()); };
-        var paint = function () {
-          var e = err();
-          m.setBody(html`<label class="flex flex-col gap-1.5">
-            <span class="text-[0.85rem] font-bold">Name</span>
-            <input id="rename-input" aria-label="Name" class="${inputClass}" value="${v}" />
-            ${e ? html`<span class="text-[0.78rem] text-[var(--destructive)]">${e}</span>` : html`<span class="text-[0.78rem] text-[var(--muted-foreground)]">Customers that use the old name are updated too.</span>`}
-          </label>`);
-          m.setFooter(ui.button("Cancel", { variant: "outline", attrs: "data-cancel" }) +
-            ui.button("Save name", { disabled: !v.trim() || v.trim() === initial || !!e, attrs: "data-save" }));
-        };
-        paint();
-        var inp = m.body.querySelector("#rename-input");
-        inp.focus();
-        m.body.addEventListener("input", function (ev) { if (ev.target.id === "rename-input") { v = ev.target.value; paint(); } });
-        m.footer.addEventListener("click", function (ev) {
-          if (ev.target.closest("[data-cancel]")) m.close();
-          var b = ev.target.closest("[data-save]");
-          if (b && !b.disabled) { onSave(v.trim()); m.close(); }
+      function pageNumbers(totalPages, currentPage) {
+        var out = [];
+        if (totalPages <= 7) { for (var i = 1; i <= totalPages; i++) out.push(i); return out; }
+        var sorted = [1, totalPages, currentPage - 1, currentPage, currentPage + 1]
+          .filter(function (n, i, a) { return n >= 1 && n <= totalPages && a.indexOf(n) === i; }).sort(function (a, b) { return a - b; });
+        sorted.forEach(function (n, i) { if (i > 0 && n - sorted[i - 1] > 1) out.push("..."); out.push(n); });
+        return out;
+      }
+
+      CRM.render(root, html`
+        <div class="flex items-center justify-between mb-8">
+          <h1 class="text-3xl font-heading font-extrabold text-[var(--foreground)] tracking-tight">Business Sectors</h1>
+          ${raw(ui.button("Create Business Sector", { variant: "default", icon: "Plus", attrs: "data-create" }))}
+        </div>
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm flex flex-col">
+          <div class="p-6 border-b border-[var(--border)] bg-[var(--card)] rounded-t-xl">
+            <div class="text-[0.85rem] font-bold text-[var(--destructive)] mb-3">Filter By</div>
+            <div class="flex items-end gap-6 flex-wrap">
+              <div class="flex flex-col gap-1.5">
+                <label class="text-[0.85rem] font-bold text-[var(--foreground)]">Business sector</label>
+                <input type="text" data-keep="bs-name-filter" placeholder="Search.."
+                  class="w-[220px] h-10 px-3 rounded-md border border-[var(--input)] bg-[var(--card)] text-[0.9rem] text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)]" />
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label class="text-[0.85rem] font-bold text-[var(--foreground)]">Status</label>
+                ${raw(ui.select({ value: state.status, options: ["All", "Active", "Inactive"], cls: "w-[140px] h-10", attrs: "data-bs-status" }))}
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label class="text-[0.85rem] font-bold text-[var(--foreground)]">Show records</label>
+                ${raw(ui.select({ value: String(state.pageSize), options: ["All", "10", "25", "50", "100"], cls: "w-[120px] h-10", attrs: "data-bs-size" }))}
+              </div>
+            </div>
+          </div>
+          <div id="bs-body"></div>
+        </div>`);
+      var bodyEl = CRM.$("#bs-body", root);
+
+      function render() {
+        var list = filtered();
+        var totalPages = Math.max(1, Math.ceil(list.length / state.pageSize));
+        var currentPage = Math.min(state.page, totalPages);
+        var startIdx = (currentPage - 1) * state.pageSize;
+        var pageRows = list.slice(startIdx, startIdx + state.pageSize);
+        var allChecked = pageRows.length > 0 && pageRows.every(function (s) { return state.selected[s.id]; });
+
+        var rows;
+        if (pageRows.length === 0) {
+          rows = html`<tr class="${cn(T.tr, "hover:bg-transparent")}"><td colspan="7" class="${cn(T.td, "py-16")}">
+            <div class="flex flex-col items-center justify-center text-center">
+              <div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center mb-3">${raw(icon("Wrench", "w-5 h-5 text-[var(--primary)]"))}</div>
+              <p class="font-semibold text-[var(--foreground)]">No business sectors found</p>
+            </div></td></tr>`;
+        } else {
+          rows = pageRows.map(function (s) {
+            return html`<tr class="${T.tr}">
+              <td class="${cn(T.td, "w-10 px-4")}"><input type="checkbox" data-row-select="${s.id}"${raw(state.selected[s.id] ? " checked" : "")} class="w-4 h-4 rounded border-gray-300 text-[var(--primary)] focus:ring-[var(--primary)]" /></td>
+              <td class="${cn(T.td, "font-medium whitespace-nowrap")}">${s.name}</td>
+              <td class="${cn(T.td, "whitespace-nowrap")}">${s.createdBy || "-"}</td>
+              <td class="${cn(T.td, "text-[0.85rem] whitespace-nowrap")}">${s.createdTime || "-"}</td>
+              <td class="${cn(T.td, "whitespace-nowrap")}">${s.updatedBy || "-"}</td>
+              <td class="${cn(T.td, "text-[0.85rem] whitespace-nowrap")}">${s.updatedTime || "-"}</td>
+              <td class="${T.td}">${raw(ui.badge(s.active ? "Active" : "Inactive", s.active ? "success" : "destructive", "px-3 py-1 rounded-md text-[0.75rem]"))}</td>
+              ${raw(ui.actionsTd(ui.rowActionsTrigger('data-ra="' + CRM.esc(s.id) + '"', "Actions for " + s.name)))}
+            </tr>`;
+          });
+        }
+
+        var nums = pageNumbers(totalPages, currentPage);
+        CRM.render(bodyEl, html`
+          <div class="w-full overflow-x-auto">
+            <div class="${T.wrap}"><table class="${cn(T.table, "min-w-full border-none shadow-none rounded-none")}">
+              <thead class="${T.thead}"><tr class="${cn(T.tr, "hover:bg-transparent")}">
+                <th class="${cn(T.th, "w-10 px-4")}"><input type="checkbox" data-select-all${raw(allChecked ? " checked" : "")} class="w-4 h-4 rounded border-gray-300 text-[var(--primary)] focus:ring-[var(--primary)]" /></th>
+                ${raw(ui.th("Sector Name", "whitespace-nowrap"))}
+                ${raw(ui.th("Created By", "whitespace-nowrap"))}
+                ${raw(ui.th("Created Time", "whitespace-nowrap"))}
+                ${raw(ui.th("Updated By", "whitespace-nowrap"))}
+                ${raw(ui.th("Updated Time", "whitespace-nowrap"))}
+                ${raw(ui.th("Status", "whitespace-nowrap"))}
+                ${raw(ui.actionsTh())}
+              </tr></thead>
+              <tbody class="${T.tbody}">${rows}</tbody>
+            </table></div>
+          </div>
+          <div class="p-4 border-t border-[var(--border)] bg-[var(--card)] rounded-b-xl flex items-center justify-between gap-4">
+            <span class="text-[0.85rem] text-[var(--muted-foreground)]">${list.length === 0 ? "No results" : "Showing " + (startIdx + 1) + " - " + Math.min(startIdx + state.pageSize, list.length) + " of " + list.length + " records"}</span>
+            <div class="flex items-center gap-1">
+              <button type="button" data-page-go="${currentPage - 1}" class="${ui.btnClass("outline", "sm", "h-8 px-3 text-[var(--foreground)] font-medium")}"${raw(currentPage === 1 ? " disabled" : "")}>Previous</button>
+              ${nums.map(function (n) {
+                if (n === "...") return raw('<span class="w-8 flex items-center justify-center text-[var(--muted-foreground)]">...</span>');
+                var on = n === currentPage;
+                return html`<button type="button" data-page-go="${n}" class="${ui.btnClass(on ? "default" : "outline", "sm", on ? "h-8 w-8 p-0 bg-[var(--primary)] text-white font-bold shadow-sm" : "h-8 w-8 p-0 text-[var(--foreground)] font-medium border-none bg-transparent")}">${n}</button>`;
+              })}
+              <button type="button" data-page-go="${currentPage + 1}" class="${ui.btnClass("outline", "sm", "h-8 px-3 text-[var(--foreground)] font-medium")}"${raw(currentPage === totalPages ? " disabled" : "")}>Next</button>
+            </div>
+          </div>`);
+      }
+
+      /* ---------- BusinessSectorModal (create / edit) ---------- */
+      var inputClass = "w-full h-10 px-3 rounded-md border border-[var(--input)] bg-[var(--card)] text-[0.9rem] text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)] focus:ring-1 focus:ring-[var(--ring)] transition-colors";
+
+      function openSectorModal(mode, sector) {
+        var ms = { mode: mode, sector: sector, values: null, errors: {}, isSaving: false };
+        var m = ui.modal({ title: mode === "edit" ? "Update Business Sector" : "Create Business Sector", maxWidth: "max-w-md", onBeforeClose: function () { return !ms.isSaving; } });
+
+        function reset() {
+          ms.values = ms.sector ? { name: ms.sector.name } : { name: "" };
+          ms.errors = {};
+          ms.isSaving = false;
+        }
+        function paintForm() {
+          var v = ms.values, e = ms.errors;
+          m.setBody(html`<form data-bs-form class="flex flex-col gap-5">
+            <div class="flex flex-col gap-1.5">
+              <label for="bs-name" class="text-[0.8rem] font-bold text-[var(--foreground)]">Business Sector Name</label>
+              <input id="bs-name" value="${v.name}" placeholder="Enter Business Sector name" class="${inputClass + " " + (e.name ? "border-[var(--destructive)]" : "")}" />
+              ${e.name ? html`<span class="text-[0.75rem] text-[var(--destructive)]">${e.name}</span>` : ""}
+            </div>
+            <button type="submit" class="hidden" aria-hidden="true" tabindex="-1"></button>
+          </form>`);
+        }
+        function paintFooter() {
+          var isEdit = ms.mode === "edit";
+          m.setFooter(ui.button("Cancel", { variant: "outline", disabled: ms.isSaving, attrs: "data-cancel" }) +
+            ui.button(ms.isSaving ? icon("Loader2", "w-4 h-4 mr-2 animate-spin") + " Saving..." : isEdit ? "Update" : "Save",
+              { variant: "default", disabled: ms.isSaving, cls: "min-w-[120px]", attrs: "data-save" }));
+        }
+
+        function validate() {
+          var next = {}, v = ms.values;
+          var others = state.sectors.filter(function (s) { return !ms.sector || s.id !== ms.sector.id; });
+          if (!v.name.trim()) next.name = "Business sector name is required";
+          else if (others.some(function (s) { return s.name.toLowerCase() === v.name.trim().toLowerCase(); })) next.name = "A business sector with this name already exists";
+          ms.errors = next;
+          return Object.keys(next).length === 0;
+        }
+        function submit() {
+          if (ms.isSaving) return;
+          if (!validate()) { paintForm(); CRM.toast.error("Please fix the highlighted fields"); return; }
+          ms.isSaving = true;
+          paintFooter();
+          setTimeout(function () {
+            var v = ms.values;
+            ms.isSaving = false;
+            if (ms.mode === "edit" && ms.sector) { ST.renameSector(ms.sector.id, v.name.trim()); CRM.toast.success("Business sector updated successfully!"); }
+            else { ST.addSector(v.name.trim()); CRM.toast.success("Business sector created successfully!"); }
+            state.sectors = ST.sectorsStore.get().slice();
+            m.close();
+            render();
+          }, 600);
+        }
+
+        reset();
+        paintForm();
+        paintFooter();
+        var first = m.body.querySelector("#bs-name");
+        if (first) first.focus();
+
+        m.body.addEventListener("input", function (e) {
+          if (e.target.id === "bs-name") ms.values.name = e.target.value;
+        });
+        m.body.addEventListener("submit", function (e) { e.preventDefault(); submit(); });
+        m.footer.addEventListener("click", function (e) {
+          if (e.target.closest("[data-cancel]")) m.close();
+          else if (e.target.closest("[data-save]")) submit();
         });
       }
 
-      var rowActions = {};
-      function render() {
-        var sectors = ST.sectorsStore.get(), customers = C.customersStore.get();
-        var q = state.query.trim().toLowerCase();
-        var list = sectors.filter(function (s) { return !q || s.name.toLowerCase().indexOf(q) >= 0; });
-        rowActions = {};
-
-        var rows = list.length === 0
-          ? '<tr class="' + cn(T.tr, "hover:bg-transparent") + '"><td colspan="5" class="' + cn(T.td, "py-16 text-center text-[0.88rem] text-[var(--muted-foreground)]") + '">No business sectors found.</td></tr>'
-          : list.map(function (s) {
-              var activeTypes = s.types.filter(function (t) { return t.active; }).length;
-              var n = ST.customersInSector(customers, s.name);
-              var toggle = function () {
-                if (s.active && n > 0) {
-                  pending({ title: "Turn off " + s.name + "?", description: "New customers, leads and partners can no longer choose it.", impact: [n + " customer" + (n === 1 ? " keeps" : "s keep") + " this sector on their record"], label: "Turn off", danger: true, run: function () { ST.setSectorActive(s.id, false); toast.success(s.name + " turned off"); } });
-                } else { ST.setSectorActive(s.id, !s.active); toast.success(s.name + " turned " + (s.active ? "off" : "on")); }
-              };
-              rowActions[s.id] = [
-                { label: "Manage business types", icon: "ArrowRight", onSelect: function () { CRM.go("/crm/settings/business-types?sector=" + s.id); } },
-                { label: "Rename", icon: "Pencil", onSelect: function () { openRename("Rename sector", s.name, nameError, function (v) { ST.renameSector(s.id, v); toast.success("Renamed to " + v); }); } },
-                { label: s.active ? "Turn off" : "Turn on", icon: s.active ? "PowerOff" : "Power", danger: s.active, onSelect: toggle },
-              ];
-              return '<tr class="' + T.tr + '">' +
-                ui.td('<span class="' + cn("font-semibold", !s.active && "text-[var(--muted-foreground)]") + '">' + esc(s.name) + "</span>" + (!s.active ? " " + ui.badge("Off", "muted") : "")) +
-                ui.td('<a href="' + CRM.href("/crm/settings/business-types?sector=" + s.id) + '" class="text-[var(--primary)] hover:underline">' + activeTypes + " business type" + (activeTypes === 1 ? "" : "s") + "</a>") +
-                ui.td(String(n), "text-[0.88rem]") +
-                ui.td(ui.statusBadge(s.active ? "Active" : "Draft", s.active ? "On" : "Off")) +
-                ui.actionsTd(ui.rowActionsTrigger('data-ra="' + esc(s.id) + '"', "Actions for " + s.name)) + "</tr>";
-            }).join("");
-
-        var out = ui.pageHeader("Business Sectors", esc("The sectors customers, leads and partners are grouped by. Manage their business types on their own page.")) +
-          '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm flex flex-col">' +
-          '<div class="p-4 border-b border-[var(--border)]">' + S.searchBox({ id: "sec-search", label: "Find a sector", value: state.query, placeholder: "e.g. Pharmacy", width: "w-[320px]" }) + "</div>" +
-          '<div class="w-full overflow-x-auto"><div class="' + T.wrap + '"><table class="' + cn(T.table, "min-w-full border-none shadow-none rounded-none") + '">' +
-          '<thead class="' + T.thead + '"><tr class="' + cn(T.tr, "hover:bg-transparent") + '">' + ui.th("Sector") + ui.th("Business Types") + ui.th("Customers") + ui.th("Status") + ui.actionsTh() + "</tr></thead>" +
-          '<tbody class="' + T.tbody + '">' + rows + "</tbody></table></div></div>" +
-          '<div class="p-4 border-t border-[var(--border)] bg-[var(--background)] rounded-b-xl max-w-sm flex flex-col gap-1">' +
-          '<div class="flex gap-2"><input aria-label="New sector" id="sec-add" value="' + esc(state.add.v) + '" placeholder="Add a business sector" class="flex-1 min-w-0 h-10 px-3 rounded-md border-[1.5px] border-[var(--input)] bg-[var(--background)] text-[0.9rem] focus:outline-none focus:border-[var(--ring)]" />' +
-          ui.button(" Add", { variant: "outline", icon: "Plus", iconCls: "w-4 h-4 mr-1", disabled: !state.add.v.trim(), attrs: "data-add-btn" }) + "</div>" +
-          (state.add.err ? '<span class="text-[0.78rem] text-[var(--destructive)]">' + esc(state.add.err) + "</span>" : "") +
-          "</div></div>";
-        CRM.render(root, out);
-      }
-
-      function submitAdd() {
-        var e = nameError(state.add.v.trim());
-        if (e) { state.add.err = e; render(); return; }
-        var v = state.add.v.trim();
-        state.add = { v: "", err: "" };
-        var s = ST.addSector(v);
-        toast.success(v + " added. Add its business types next.");
-        CRM.go("/crm/settings/business-types?sector=" + s.id);
-      }
-
+      /* ---------- Events ---------- */
+      var byId = function (id) { return state.sectors.find(function (s) { return s.id === id; }); };
       root.addEventListener("input", function (e) {
-        if (e.target.id === "sec-search") { state.query = e.target.value; render(); }
-        else if (e.target.id === "sec-add") { state.add.v = e.target.value; state.add.err = ""; render(); }
+        if (e.target.getAttribute("data-keep") !== "bs-name-filter") return;
+        state.nameQuery = e.target.value;
+        state.page = 1;
+        render();
       });
-      root.addEventListener("keydown", function (e) {
-        if (e.target.id === "sec-add" && e.key === "Enter") { e.preventDefault(); submitAdd(); }
+      root.addEventListener("change", function (e) {
+        var t;
+        if ((t = e.target.closest("[data-row-select]"))) { state.selected[t.getAttribute("data-row-select")] = t.checked; return; }
+        if (e.target.closest("[data-select-all]")) {
+          var list = filtered(), totalPages = Math.max(1, Math.ceil(list.length / state.pageSize)), currentPage = Math.min(state.page, totalPages);
+          var pageRows = list.slice((currentPage - 1) * state.pageSize, (currentPage - 1) * state.pageSize + state.pageSize);
+          var on = e.target.checked;
+          pageRows.forEach(function (s) { state.selected[s.id] = on; });
+          render();
+        }
+      });
+      root.addEventListener("crm:select", function (e) {
+        var t;
+        if ((t = e.target.closest("[data-bs-status]"))) { state.status = e.detail.value; state.page = 1; render(); return; }
+        if ((t = e.target.closest("[data-bs-size]"))) {
+          state.pageSize = e.detail.value === "All" ? filtered().length || 10 : Number(e.detail.value);
+          state.page = 1;
+          ui.setSelect(t, String(state.pageSize));
+          render();
+          return;
+        }
       });
       root.addEventListener("click", function (e) {
         var t;
-        if (e.target.closest("[data-add-btn]")) { submitAdd(); return; }
-        if ((t = e.target.closest("[data-ra]"))) { ui.rowActions(t, rowActions[t.getAttribute("data-ra")] || []); return; }
+        if (e.target.closest("[data-create]")) { openSectorModal("create", null); return; }
+        if ((t = e.target.closest("[data-page-go]"))) { if (!t.disabled) { state.page = Number(t.getAttribute("data-page-go")); render(); } return; }
+        if ((t = e.target.closest("[data-ra]"))) {
+          var s = byId(t.getAttribute("data-ra"));
+          ui.rowActions(t, [
+            { label: "Edit", icon: "Pencil", onSelect: function () { openSectorModal("edit", s); } },
+            { label: s.active ? "Turn off" : "Turn on", icon: s.active ? "PowerOff" : "Power", danger: s.active, onSelect: function () { ST.setSectorActive(s.id, !s.active); state.sectors = ST.sectorsStore.get().slice(); render(); } },
+          ]);
+          return;
+        }
         if (e.target.closest("[data-stop]")) return;
       });
 
-      CRM.watch([ST.sectorsStore, C.customersStore], render);
+      render();
     });
   </script>
 </body>

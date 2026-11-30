@@ -14,49 +14,243 @@
   <script src="../assets/js/icons.js"></script>
   <script src="../assets/js/data.js"></script>
   <script src="../assets/js/core.js"></script>
-  <script src="../assets/js/shared/settings-shared.js"></script>
+  <script src="../assets/js/shared/product-management-data.js"></script>
 </head>
-<!-- Legacy flow restored: /crm/continent, its own flat Settings > Business Setup page - "a whole page
-     for a value that never changes" (gap analysis). Continents aren't their own store: they're derived
-     here from the Countries list, read-only. Add a country on the Countries page to introduce a new one. -->
+<!-- Next.js: src/app/crm/settings/continents/page.tsx + components/ContinentModal.tsx  (route "/crm/settings/continents")
+     Legacy CRM: Settings > Continent (/crm/continent). Filter By: Name, Status, Show records.
+     Table: Continent Name, Continent Code, Created By, Created Time, Updated By, Updated Time, Status, Actions. -->
 <body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/settings/continents">
-  <div id="page" class="max-w-[1000px] w-full mx-auto"></div>
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
 
   <script>
     CRM.page(function (root) {
-      var ui = CRM.ui, cn = CRM.cn, T = ui.T, esc = CRM.esc;
-      var ST = CRM.lib("mock/settings"), C = CRM.lib("mock/customers");
+      var html = CRM.html, ui = CRM.ui, cn = CRM.cn, T = ui.T, raw = CRM.raw, icon = CRM.icon, PM = CRM.pm;
+      var ST = CRM.lib("mock/settings");
 
-      function render() {
-        var countries = ST.countriesStore.get(), customers = C.customersStore.get();
-        var byContinent = {};
-        countries.forEach(function (c) {
-          (byContinent[c.continent] = byContinent[c.continent] || []).push(c);
+      var state = {
+        continents: ST.continentsStore.get().slice(),
+        nameQuery: "", status: "All",
+        pageSize: 10, page: 1,
+      };
+
+      function filtered() {
+        return state.continents.filter(function (c) {
+          if (state.nameQuery.trim() && c.name.toLowerCase().indexOf(state.nameQuery.trim().toLowerCase()) < 0) return false;
+          if (state.status === "Active" && !c.enabled) return false;
+          if (state.status === "Inactive" && c.enabled) return false;
+          return true;
         });
-        var names = Object.keys(byContinent).sort();
-
-        var rows = names.length === 0
-          ? '<tr class="' + cn(T.tr, "hover:bg-transparent") + '"><td colspan="3" class="' + cn(T.td, "py-16 text-center text-[0.88rem] text-[var(--muted-foreground)]") + '">No continents yet. Add a country to introduce one.</td></tr>'
-          : names.map(function (name) {
-              var list = byContinent[name];
-              var operating = list.filter(function (c) { return c.enabled; }).length;
-              var n = list.reduce(function (sum, c) { return sum + customers.filter(function (x) { return x.country === c.name; }).length; }, 0);
-              return '<tr class="' + T.tr + '">' +
-                ui.td('<span class="font-semibold">' + esc(name) + "</span>") +
-                ui.td(list.length + " countr" + (list.length === 1 ? "y" : "ies") + " (" + operating + " operating)", "text-[0.88rem]") +
-                ui.td(String(n), "text-[0.88rem]") + "</tr>";
-            }).join("");
-
-        var out = ui.pageHeader("Continents", esc("Every continent in use by the Countries list. A reference value that rarely changes.")) +
-          '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">' +
-          '<div class="w-full overflow-x-auto"><div class="' + T.wrap + '"><table class="' + cn(T.table, "min-w-full border-none shadow-none rounded-none") + '">' +
-          '<thead class="' + T.thead + '"><tr class="' + cn(T.tr, "hover:bg-transparent") + '">' + ui.th("Continent") + ui.th("Countries") + ui.th("Customers") + "</tr></thead>" +
-          '<tbody class="' + T.tbody + '">' + rows + "</tbody></table></div></div></div>" +
-          '<p class="mt-3 text-[0.8rem] text-[var(--muted-foreground)]">To add a continent, add a country on it from the <a href="' + CRM.href("/crm/settings/countries") + '" class="text-[var(--primary)] hover:underline">Countries</a> page.</p>';
-        CRM.render(root, out);
+      }
+      function pageNumbers(totalPages, currentPage) {
+        var out = [];
+        if (totalPages <= 7) { for (var i = 1; i <= totalPages; i++) out.push(i); return out; }
+        var sorted = [1, totalPages, currentPage - 1, currentPage, currentPage + 1]
+          .filter(function (n, i, a) { return n >= 1 && n <= totalPages && a.indexOf(n) === i; }).sort(function (a, b) { return a - b; });
+        sorted.forEach(function (n, i) { if (i > 0 && n - sorted[i - 1] > 1) out.push("..."); out.push(n); });
+        return out;
       }
 
-      CRM.watch([ST.countriesStore, C.customersStore], render);
+      /* ---------- Static frame: header + filters ---------- */
+      CRM.render(root, html`
+        <div class="flex items-center justify-between mb-8">
+          <h1 class="text-3xl font-heading font-extrabold text-[var(--foreground)] tracking-tight">Continents</h1>
+          ${raw(ui.button("Create Continent", { variant: "default", icon: "Plus", attrs: "data-create" }))}
+        </div>
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm flex flex-col">
+          <div class="p-6 border-b border-[var(--border)] bg-[var(--card)] rounded-t-xl">
+            <div class="text-[0.85rem] font-bold text-[var(--destructive)] mb-3">Filter By</div>
+            <div class="flex items-end gap-6 flex-wrap">
+              <div class="flex flex-col gap-1.5">
+                <label class="text-[0.85rem] font-bold text-[var(--foreground)]">Name</label>
+                <input type="text" data-keep="ct-name-filter" placeholder="Continent Name"
+                  class="w-[220px] h-10 px-3 rounded-md border border-[var(--input)] bg-[var(--card)] text-[0.9rem] text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)]" />
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label class="text-[0.85rem] font-bold text-[var(--foreground)]">Status</label>
+                ${raw(ui.select({ value: state.status, options: ["All", "Active", "Inactive"], cls: "w-[140px] h-10", attrs: "data-ct-status" }))}
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label class="text-[0.85rem] font-bold text-[var(--foreground)]">Show records</label>
+                ${raw(ui.select({ value: String(state.pageSize), options: ["All", "10", "25", "50", "100"], cls: "w-[120px] h-10", attrs: "data-ct-size" }))}
+              </div>
+            </div>
+          </div>
+          <div id="ct-body"></div>
+        </div>`);
+      var bodyEl = CRM.$("#ct-body", root);
+
+      function render() {
+        var list = filtered();
+        var totalPages = Math.max(1, Math.ceil(list.length / state.pageSize));
+        var currentPage = Math.min(state.page, totalPages);
+        var startIdx = (currentPage - 1) * state.pageSize;
+        var pageRows = list.slice(startIdx, startIdx + state.pageSize);
+
+        var rows;
+        if (pageRows.length === 0) {
+          rows = html`<tr class="${cn(T.tr, "hover:bg-transparent")}"><td colspan="8" class="${cn(T.td, "py-16")}">
+            <div class="flex flex-col items-center justify-center text-center">
+              <div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center mb-3">${raw(icon("Wrench", "w-5 h-5 text-[var(--primary)]"))}</div>
+              <p class="font-semibold text-[var(--foreground)]">No continents found</p>
+            </div></td></tr>`;
+        } else {
+          rows = pageRows.map(function (c) {
+            return html`<tr class="${T.tr}">
+              <td class="${cn(T.td, "font-medium whitespace-nowrap")}">${c.name}</td>
+              <td class="${cn(T.td, "font-mono whitespace-nowrap")}">${c.code}</td>
+              <td class="${cn(T.td, "whitespace-nowrap")}">${c.createdBy}</td>
+              <td class="${cn(T.td, "text-[0.85rem] whitespace-nowrap")}">${c.createdTime}</td>
+              <td class="${cn(T.td, "whitespace-nowrap")}">${c.updatedBy || "-"}</td>
+              <td class="${cn(T.td, "text-[0.85rem] whitespace-nowrap")}">${c.updatedTime || "-"}</td>
+              <td class="${T.td}">${raw(ui.badge(c.enabled ? "Active" : "Inactive", c.enabled ? "success" : "destructive", "px-3 py-1 rounded-md text-[0.75rem]"))}</td>
+              ${raw(ui.actionsTd(ui.rowActionsTrigger('data-ra="' + CRM.esc(c.name) + '"', "Actions for " + c.name)))}
+            </tr>`;
+          });
+        }
+
+        var nums = pageNumbers(totalPages, currentPage);
+        CRM.render(bodyEl, html`
+          <div class="w-full overflow-x-auto">
+            <div class="${T.wrap}"><table class="${cn(T.table, "min-w-full border-none shadow-none rounded-none")}">
+              <thead class="${T.thead}"><tr class="${cn(T.tr, "hover:bg-transparent")}">
+                ${raw(ui.th("Continent Name", "whitespace-nowrap"))}
+                ${raw(ui.th("Continent Code", "whitespace-nowrap"))}
+                ${raw(ui.th("Created By", "whitespace-nowrap"))}
+                ${raw(ui.th("Created Time", "whitespace-nowrap"))}
+                ${raw(ui.th("Updated By", "whitespace-nowrap"))}
+                ${raw(ui.th("Updated Time", "whitespace-nowrap"))}
+                ${raw(ui.th("Status", "whitespace-nowrap"))}
+                ${raw(ui.actionsTh())}
+              </tr></thead>
+              <tbody class="${T.tbody}">${rows}</tbody>
+            </table></div>
+          </div>
+          <div class="p-4 border-t border-[var(--border)] bg-[var(--card)] rounded-b-xl flex items-center justify-between gap-4">
+            <span class="text-[0.85rem] text-[var(--muted-foreground)]">${list.length === 0 ? "No results" : "Showing " + (startIdx + 1) + " - " + Math.min(startIdx + state.pageSize, list.length) + " of " + list.length + " records"}</span>
+            <div class="flex items-center gap-1">
+              <button type="button" data-page-go="${currentPage - 1}" class="${ui.btnClass("outline", "sm", "h-8 px-3 text-[var(--foreground)] font-medium")}"${raw(currentPage === 1 ? " disabled" : "")}>Previous</button>
+              ${nums.map(function (n) {
+                if (n === "...") return raw('<span class="w-8 flex items-center justify-center text-[var(--muted-foreground)]">...</span>');
+                var on = n === currentPage;
+                return html`<button type="button" data-page-go="${n}" class="${ui.btnClass(on ? "default" : "outline", "sm", on ? "h-8 w-8 p-0 bg-[var(--primary)] text-white font-bold shadow-sm" : "h-8 w-8 p-0 text-[var(--foreground)] font-medium border-none bg-transparent")}">${n}</button>`;
+              })}
+              <button type="button" data-page-go="${currentPage + 1}" class="${ui.btnClass("outline", "sm", "h-8 px-3 text-[var(--foreground)] font-medium")}"${raw(currentPage === totalPages ? " disabled" : "")}>Next</button>
+            </div>
+          </div>`);
+      }
+
+      /* ---------- ContinentModal (create / edit) ---------- */
+      var inputClass = "w-full h-10 px-3 rounded-md border border-[var(--input)] bg-[var(--card)] text-[0.9rem] text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)] focus:ring-1 focus:ring-[var(--ring)] transition-colors";
+
+      function openContinentModal(mode, continent) {
+        var ms = { mode: mode, continent: continent, values: null, errors: {}, isSaving: false };
+        var m = ui.modal({ title: mode === "edit" ? "Update Continent" : "Create Continent", maxWidth: "max-w-md", onBeforeClose: function () { return !ms.isSaving; } });
+
+        function reset() {
+          ms.values = ms.continent ? { name: ms.continent.name, code: ms.continent.code } : { name: "", code: "" };
+          ms.errors = {};
+          ms.isSaving = false;
+        }
+        function paintForm() {
+          var v = ms.values, e = ms.errors;
+          m.setBody(html`<form data-ct-form class="flex flex-col gap-5">
+            <div class="flex flex-col gap-1.5">
+              <label for="ct-name" class="text-[0.8rem] font-bold text-[var(--foreground)]">Continent Name <span class="text-[var(--destructive)]">*</span></label>
+              <input id="ct-name" value="${v.name}" placeholder="Enter Continent Name" class="${inputClass + " " + (e.name ? "border-[var(--destructive)]" : "")}" />
+              ${e.name ? html`<span class="text-[0.75rem] text-[var(--destructive)]">${e.name}</span>` : ""}
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label for="ct-code" class="text-[0.8rem] font-bold text-[var(--foreground)]">Continent Code</label>
+              <input id="ct-code" value="${v.code}" placeholder="Enter Continent Code" class="${inputClass}" />
+            </div>
+            <button type="submit" class="hidden" aria-hidden="true" tabindex="-1"></button>
+          </form>`);
+        }
+        function paintFooter() {
+          var isEdit = ms.mode === "edit";
+          m.setFooter(ui.button("Cancel", { variant: "outline", disabled: ms.isSaving, attrs: "data-cancel" }) +
+            ui.button(ms.isSaving ? icon("Loader2", "w-4 h-4 mr-2 animate-spin") + " Saving..." : isEdit ? "Update" : "Create",
+              { variant: "default", disabled: ms.isSaving, cls: "min-w-[120px]", attrs: "data-save" }));
+        }
+
+        function validate() {
+          var next = {}, v = ms.values;
+          var others = state.continents.filter(function (c) { return !ms.continent || c.name !== ms.continent.name; });
+          if (!v.name.trim()) next.name = "Continent name is required";
+          else if (others.some(function (c) { return c.name.toLowerCase() === v.name.trim().toLowerCase(); })) next.name = "A continent with this name already exists";
+          ms.errors = next;
+          return Object.keys(next).length === 0;
+        }
+        function submit() {
+          if (ms.isSaving) return;
+          if (!validate()) { paintForm(); CRM.toast.error("Please fix the highlighted fields"); return; }
+          ms.isSaving = true;
+          paintFooter();
+          setTimeout(function () {
+            var v = ms.values;
+            ms.isSaving = false;
+            var input = { name: v.name.trim(), code: v.code.trim() };
+            if (ms.mode === "edit" && ms.continent) { ST.updateContinent(ms.continent.name, input); CRM.toast.success("Continent updated successfully!"); }
+            else { ST.createContinent(input); CRM.toast.success("Continent created successfully!"); }
+            state.continents = ST.continentsStore.get().slice();
+            m.close();
+            render();
+          }, 600);
+        }
+
+        reset();
+        paintForm();
+        paintFooter();
+        var first = m.body.querySelector("#ct-name");
+        if (first) first.focus();
+
+        m.body.addEventListener("input", function (e) {
+          var t = e.target;
+          if (t.id === "ct-name") ms.values.name = t.value;
+          else if (t.id === "ct-code") ms.values.code = t.value;
+        });
+        m.body.addEventListener("submit", function (e) { e.preventDefault(); submit(); });
+        m.footer.addEventListener("click", function (e) {
+          if (e.target.closest("[data-cancel]")) m.close();
+          else if (e.target.closest("[data-save]")) submit();
+        });
+      }
+
+      /* ---------- Events ---------- */
+      var byName = function (name) { return state.continents.find(function (c) { return c.name === name; }); };
+      root.addEventListener("input", function (e) {
+        if (e.target.getAttribute("data-keep") !== "ct-name-filter") return;
+        state.nameQuery = e.target.value;
+        state.page = 1;
+        render();
+      });
+      root.addEventListener("crm:select", function (e) {
+        var t;
+        if ((t = e.target.closest("[data-ct-status]"))) { state.status = e.detail.value; state.page = 1; render(); return; }
+        if ((t = e.target.closest("[data-ct-size]"))) {
+          state.pageSize = e.detail.value === "All" ? filtered().length || 10 : Number(e.detail.value);
+          state.page = 1;
+          ui.setSelect(t, String(state.pageSize));
+          render();
+          return;
+        }
+      });
+      root.addEventListener("click", function (e) {
+        var t;
+        if (e.target.closest("[data-create]")) { openContinentModal("create", null); return; }
+        if ((t = e.target.closest("[data-page-go]"))) { if (!t.disabled) { state.page = Number(t.getAttribute("data-page-go")); render(); } return; }
+        if ((t = e.target.closest("[data-ra]"))) {
+          var c = byName(t.getAttribute("data-ra"));
+          ui.rowActions(t, [
+            { label: "Edit", icon: "Pencil", onSelect: function () { openContinentModal("edit", c); } },
+            { label: c.enabled ? "Turn off" : "Turn on", icon: c.enabled ? "PowerOff" : "Power", danger: c.enabled, onSelect: function () { ST.setContinentEnabled(c.name, !c.enabled); state.continents = ST.continentsStore.get().slice(); render(); } },
+          ]);
+          return;
+        }
+        if (e.target.closest("[data-stop]")) return;
+      });
+
+      render();
     });
   </script>
 </body>

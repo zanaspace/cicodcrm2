@@ -502,13 +502,13 @@
     var id = "crm-dlg-" + (++layerSeq);
     var prev = document.activeElement;
     var el = document.createElement("div");
-    el.className = "fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 modal-backdrop-enter";
+    el.className = "fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto modal-backdrop-enter";
     el.innerHTML = '<div class="absolute inset-0" data-overlay></div>' +
-      '<div role="dialog" aria-modal="true" aria-labelledby="' + id + '" tabindex="-1" class="relative w-full ' + (o.maxWidth || "max-w-lg") + ' bg-[var(--card)] border border-[var(--border)] rounded-2xl shadow-2xl flex flex-col modal-dialog-enter focus:outline-none">' +
-      '<div class="flex items-center justify-between px-6 py-5 border-b border-[var(--border)]"><h2 id="' + id + '" class="text-[1.1rem] font-heading font-bold text-[var(--foreground)] m-0"></h2>' +
+      '<div role="dialog" aria-modal="true" aria-labelledby="' + id + '" tabindex="-1" class="relative w-full ' + (o.maxWidth || "max-w-lg") + ' bg-[var(--card)] border border-[var(--border)] rounded-2xl shadow-2xl flex flex-col modal-dialog-enter focus:outline-none" style="max-height: calc(100vh - 2.5rem);">' +
+      '<div class="flex items-center justify-between px-6 py-5 border-b border-[var(--border)] shrink-0"><h2 id="' + id + '" class="text-[1.1rem] font-heading font-bold text-[var(--foreground)] m-0"></h2>' +
       '<button type="button" data-close aria-label="Close dialog" class="w-8 h-8 flex items-center justify-center rounded-full bg-[var(--muted)] hover:bg-[var(--accent-soft)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors">' + CRM.icon("X", "w-4 h-4") + "</button></div>" +
-      '<div data-modal-body class="px-6 py-6 overflow-y-auto max-h-[70vh]"></div>' +
-      '<div data-modal-footer class="px-6 py-5 border-t border-[var(--border)] bg-[var(--background)] rounded-b-2xl flex justify-end gap-3"></div></div>';
+      '<div data-modal-body class="px-6 py-6 overflow-y-auto max-h-[70vh] flex-1 min-h-0" style="max-height: calc(100vh - 12rem); overscroll-behavior: contain;"></div>' +
+      '<div data-modal-footer class="px-6 py-5 border-t border-[var(--border)] bg-[var(--background)] rounded-b-2xl flex justify-end gap-3 shrink-0"></div></div>';
     var panel = el.querySelector('[role="dialog"]');
     var m = {
       el: el, panel: panel, body: el.querySelector("[data-modal-body]"), footer: el.querySelector("[data-modal-footer]"), trap: true,

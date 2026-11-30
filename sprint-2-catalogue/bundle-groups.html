@@ -28,7 +28,7 @@
 
   <script>
     CRM.page(function () {
-      var ui = CRM.ui, esc = CRM.esc, CL = CRM.crudList, PM = CRM.pm;
+      var ui = CRM.ui, esc = CRM.esc, CL = CRM.crudList, PM = CRM.pm, E = CRM.editor, cn = CRM.cn;
       var CURRENT_USER = "Adeola Adesina";
 
       var viewTableEl = document.getElementById("view-table");
@@ -99,265 +99,185 @@
       });
 
       /* ------------------------------------------------------------------
-       * Comprehensive Modal Mirroring Offer Page Form (All Details & Regional Pricing Matrix)
+       * Modal UI Mirroring Create Bundle Offer Page Form (No Steps, Clear Headers)
        * ------------------------------------------------------------------ */
       function openOfferEditModal(offer, groupName) {
         var isEdit = !!offer;
         var allProducts = PM.useProducts();
 
-        var isEnterprise = offer ? (
-          (offer.bundleName || "").toLowerCase().indexOf("enterprise") !== -1 ||
-          offer.isCustomContact ||
-          (offer.featureScope || "").toLowerCase().indexOf("customer") !== -1
-        ) : false;
-
         var tenantType = (offer && offer.tenantType) || "MERCHANT";
         var bundleName = (offer && offer.bundleName) || "";
         var bundleCode = (offer && offer.bundleCode) || ("CWS-" + Date.now().toString().slice(-4));
+        var bundleGroup = (offer && offer.bundleGroup) || groupName;
         var subscriptionType = (offer && offer.subscriptionType) || "PER_USER";
         var userLicenseMin = offer ? (offer.userLicenseMin || 1) : 1;
         var userLicenseMax = offer ? (offer.userLicenseMax || 10) : 10;
         var storageGb = offer ? (offer.storageGb !== undefined ? offer.storageGb : 50) : 50;
         var hasTrial = offer ? !!offer.hasTrial : false;
+        var trialDurationDays = offer ? (offer.trialDurationDays || 14) : 14;
+        var downgradeToOfferId = offer ? (offer.downgradeToOfferId || "") : "";
+        var isRecommended = offer ? !!offer.isRecommended : false;
+        var priority = offer ? (offer.priority || 1) : 1;
         var webVisibility = offer ? (offer.webVisibility !== false) : true;
         var status = (offer && offer.status) || "Active";
+        var isEnterprise = offer ? (
+          (offer.bundleName || "").toLowerCase().indexOf("enterprise") !== -1 ||
+          offer.isCustomContact ||
+          (offer.featureScope || "").toLowerCase().indexOf("customer") !== -1
+        ) : false;
         var featureScope = (offer && offer.featureScope) || (isEnterprise ? "Custom enterprise requests & bespoke customer SLAs" : "Standard features across board");
 
         var currentSelections = (offer && offer.productOfferSelections && offer.productOfferSelections.length)
           ? JSON.parse(JSON.stringify(offer.productOfferSelections))
           : [{ product: (allProducts[0] ? allProducts[0].name : "Customer Order Management."), offerId: "so-2" }];
 
-        var currencies = ["NGN", "USD", "GBP", "EUR"];
-        var currencyMeta = {
-          NGN: { symbol: "₦", label: "Nigerian Naira (Base Currency)", placeholderMonthly: "e.g. 15000", placeholderAnnual: "e.g. 150000" },
-          USD: { symbol: "$", label: "US Dollar (North America / Int'l)", placeholderMonthly: "e.g. 20", placeholderAnnual: "e.g. 200" },
-          GBP: { symbol: "£", label: "British Pound (United Kingdom)", placeholderMonthly: "e.g. 16", placeholderAnnual: "e.g. 160" },
-          EUR: { symbol: "€", label: "Euro (European Union)", placeholderMonthly: "e.g. 18", placeholderAnnual: "e.g. 180" },
-        };
+        var pricingOptions = (offer && offer.pricingOptions && offer.pricingOptions.length)
+          ? JSON.parse(JSON.stringify(offer.pricingOptions))
+          : [];
 
-        function getMatrixPrice(c, p) {
-          var prices = (offer && offer.pricingOptions) || [];
-          for (var i = 0; i < prices.length; i++) {
-            var item = prices[i];
-            if (item.currency === c && (item.period === p || (p === "ANNUALLY" && item.period === "ANNUAL") || (p === "ANNUAL" && item.period === "ANNUALLY"))) {
-              return item.amount !== undefined ? item.amount : "";
-            }
+        // Normalize coverage on legacy items without coverage
+        pricingOptions.forEach(function (p) {
+          if (!p.coverage) {
+            if (p.currency === "NGN") p.coverage = { kind: "COUNTRY", name: "Nigeria" };
+            else if (p.currency === "USD") p.coverage = { kind: "COUNTRY", name: "United States" };
+            else if (p.currency === "GBP") p.coverage = { kind: "COUNTRY", name: "United Kingdom" };
+            else if (p.currency === "EUR") p.coverage = { kind: "CONTINENT", name: "Europe" };
+            else p.coverage = { kind: "COUNTRY", name: "Global" };
           }
-          return "";
+        });
+
+        function getDowngradeCandidates() {
+          return PM.useBundleOffers().filter(function (o) { return o.bundleGroup === bundleGroup && o.id !== (offer && offer.id); });
+        }
+        function downgradeLabel(o) { return o ? o.bundleName + " (" + o.bundleCode + ")" : "No automatic downgrade"; }
+        function offerLabel(o) { return o ? o.offerName + " (" + o.offerCode + ")" : ""; }
+
+        function renderDowngradeSelect() {
+          var cands = getDowngradeCandidates();
+          var currentCand = cands.filter(function (o) { return o.id === downgradeToOfferId; })[0];
+          return ui.select({
+            options: [downgradeLabel(null)].concat(cands.map(downgradeLabel)),
+            value: downgradeLabel(currentCand),
+            attrs: 'id="modal-downgrade-offer"'
+          });
         }
 
-        // Enterprise Notice block
-        var enterpriseBlockHtml = "";
-        if (!offer) {
-          enterpriseBlockHtml = '<div class="p-4 rounded-xl border border-[var(--border)] bg-[var(--muted)]/20">' +
-            '<label class="flex items-center gap-3 cursor-pointer select-none">' +
-              '<input type="checkbox" id="off-is-custom" class="w-4 h-4 rounded text-purple-600 focus:ring-purple-500 border-[var(--input)]" />' +
-              '<div>' +
-                '<span class="text-sm font-bold text-[var(--foreground)]">Enterprise / Custom Request Plan (Contact Us)</span>' +
-                '<p class="text-xs text-[var(--muted-foreground)] mt-0.5 m-0">No fixed numeric price. Displays "Contact Us" card handled by FE UI for bespoke client limits and contracts.</p>' +
-              '</div>' +
-            '</label>' +
-          '</div>';
-        } else if (isEnterprise) {
-          enterpriseBlockHtml = '<div class="p-4 rounded-xl border border-purple-500/30 bg-purple-500/10 flex items-start gap-3">' +
-            CRM.icon("Sparkles", "w-4 h-4 text-purple-600 dark:text-purple-400 shrink-0 mt-0.5") +
-            '<div>' +
-              '<span class="text-sm font-bold text-purple-700 dark:text-purple-300">Enterprise / Custom Request Plan (Contact Us)</span>' +
-              '<p class="text-xs text-[var(--muted-foreground)] mt-0.5 m-0">No fixed numeric price. Displays "Contact Us" card handled by FE UI for bespoke client limits and contracts.</p>' +
-            '</div>' +
-          '</div>';
-        }
+        // Build the complete form mirroring create bundle UI without steps
+        var formHtml = '<div class="flex flex-col gap-6 text-left">' +
 
-        // Regional Pricing Matrix Table HTML
-        var pricingMatrixTableHtml = '<div class="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--card)]">' +
-          '<table class="w-full text-xs text-left">' +
-            '<thead class="bg-[var(--muted)]/50 border-b border-[var(--border)] text-[0.7rem] uppercase font-bold text-[var(--muted-foreground)] tracking-wider">' +
-              '<tr>' +
-                '<th class="px-4 py-2.5">Region / Currency</th>' +
-                '<th class="px-4 py-2.5">Monthly Price (Per User / Mo)</th>' +
-                '<th class="px-4 py-2.5">Annual Price (Per User / Yr)</th>' +
-              '</tr>' +
-            '</thead>' +
-            '<tbody>' +
-              currencies.map(function (c) {
-                var mVal = getMatrixPrice(c, "MONTHLY");
-                var aVal = getMatrixPrice(c, "ANNUALLY");
-                return '<tr class="border-t border-[var(--border)]/60 hover:bg-[var(--muted)]/20 transition-colors">' +
-                  '<td class="px-4 py-3 font-semibold text-[var(--foreground)] whitespace-nowrap">' +
-                    '<div class="flex items-center gap-2">' +
-                      '<span class="font-mono text-xs px-2 py-0.5 rounded bg-[var(--muted)] font-bold">' + c + '</span>' +
-                      '<span class="text-xs ' + (c === 'NGN' ? 'text-[var(--primary)] font-bold' : 'text-[var(--muted-foreground)]') + '">' + currencyMeta[c].label + '</span>' +
-                    '</div>' +
-                  '</td>' +
-                  '<td class="px-4 py-2">' +
-                    '<div class="flex items-center rounded-lg border border-[var(--input)] bg-[var(--background)] px-3 py-1.5 focus-within:border-[var(--primary)] focus-within:ring-1 focus-within:ring-[var(--primary)] transition-all">' +
-                      '<span class="text-xs text-[var(--muted-foreground)] font-bold mr-2">' + currencyMeta[c].symbol + '</span>' +
-                      '<input type="number" min="0" data-matrix-price="' + c + '|MONTHLY" value="' + (mVal !== "" ? mVal : "") + '" placeholder="' + currencyMeta[c].placeholderMonthly + '" class="w-full bg-transparent font-mono text-xs text-[var(--foreground)] focus:outline-none placeholder:text-[var(--muted-foreground)]/50" />' +
-                    '</div>' +
-                  '</td>' +
-                  '<td class="px-4 py-2">' +
-                    '<div class="flex items-center rounded-lg border border-[var(--input)] bg-[var(--background)] px-3 py-1.5 focus-within:border-[var(--primary)] focus-within:ring-1 focus-within:ring-[var(--primary)] transition-all">' +
-                      '<span class="text-xs text-[var(--muted-foreground)] font-bold mr-2">' + currencyMeta[c].symbol + '</span>' +
-                      '<input type="number" min="0" data-matrix-price="' + c + '|ANNUALLY" value="' + (aVal !== "" ? aVal : "") + '" placeholder="' + currencyMeta[c].placeholderAnnual + '" class="w-full bg-transparent font-mono text-xs text-[var(--foreground)] focus:outline-none placeholder:text-[var(--muted-foreground)]/50" />' +
-                    '</div>' +
-                  '</td>' +
-                '</tr>';
-              }).join("") +
-            '</tbody>' +
-          '</table>' +
-        '</div>' +
-        '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">' +
-          '<button type="button" id="btn-fill-annual-magic" class="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--primary)] hover:underline cursor-pointer">' +
-            CRM.icon("Wand2", "w-3.5 h-3.5") + ' Fill empty annual prices at 10× monthly (2 months free)' +
-          '</button>' +
-          '<span class="text-[0.7rem] text-[var(--muted-foreground)]">* Displays all regions whether filled or not (unfilled regions show as "Not offered")</span>' +
-        '</div>';
+          '<!-- Card 1: Bundle Information -->' +
+          E.card("Bundle Information", "Tag", "",
+            '<div class="grid grid-cols-1 md:grid-cols-2 gap-5">' +
+              E.field({ label: "Tenant Type", required: true },
+                ui.select({
+                  options: PM.TENANT_TYPES,
+                  value: tenantType,
+                  attrs: 'id="modal-tenant-type"'
+                })
+              ) +
+              E.field({ label: "Bundle Offer Code", required: true },
+                '<input id="modal-bundle-code" class="' + cn(E.inputClass, "font-mono") + '" value="' + esc(bundleCode) + '" placeholder="Enter bundle offer code" />'
+              ) +
+              E.field({ label: "Bundle Offer Name", required: true, cls: "md:col-span-2" },
+                '<input id="modal-bundle-name" class="' + E.inputClass + '" value="' + esc(bundleName) + '" placeholder="Enter bundle offer name" />'
+              ) +
+            '</div>'
+          ) +
 
-        var formHtml = '<form id="modal-offer-form" class="flex flex-col gap-6 text-left">' +
-
-          '<!-- Section 1: Bundle Information -->' +
-          '<div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">' +
-            '<h4 class="text-xs font-heading font-bold text-[var(--foreground)] uppercase tracking-wider mb-4 flex items-center gap-2">' +
-              CRM.icon("Tag", "w-4 h-4 text-[var(--primary)]") + ' 1. Bundle & Plan Information' +
-            '</h4>' +
-            '<div class="grid grid-cols-1 md:grid-cols-2 gap-4">' +
-              '<div>' +
-                '<label for="off-tenant" class="block text-xs font-bold text-[var(--foreground)] mb-1">Tenant Type <span class="text-[var(--destructive)]">*</span></label>' +
-                '<select id="off-tenant" class="' + CL.inputClass + '">' +
-                  '<option value="MERCHANT" ' + (tenantType === 'MERCHANT' ? 'selected' : '') + '>Merchant</option>' +
-                  '<option value="ENTERPRISE" ' + (tenantType === 'ENTERPRISE' ? 'selected' : '') + '>Enterprise</option>' +
-                  '<option value="INTERNAL" ' + (tenantType === 'INTERNAL' ? 'selected' : '') + '>Internal</option>' +
-                  '<option value="INDIVIDUAL" ' + (tenantType === 'INDIVIDUAL' ? 'selected' : '') + '>Individual</option>' +
-                '</select>' +
-              '</div>' +
-              '<div>' +
-                '<label for="off-group" class="block text-xs font-bold text-[var(--foreground)] mb-1">Bundle Group</label>' +
-                '<input type="text" id="off-group" value="' + esc(groupName) + '" disabled class="' + CL.inputClass + ' bg-[var(--muted)]/50 opacity-80 cursor-not-allowed font-medium" />' +
-              '</div>' +
-              '<div>' +
-                '<label for="off-code" class="block text-xs font-bold text-[var(--foreground)] mb-1">Bundle Offer Code <span class="text-[var(--destructive)]">*</span></label>' +
-                '<input type="text" id="off-code" value="' + esc(bundleCode) + '" placeholder="e.g. CWS-TEAMS" class="' + CL.inputClass + ' font-mono" required />' +
-              '</div>' +
-              '<div>' +
-                '<label for="off-name" class="block text-xs font-bold text-[var(--foreground)] mb-1">Bundle Offer / Plan Name <span class="text-[var(--destructive)]">*</span></label>' +
-                '<input type="text" id="off-name" value="' + esc(bundleName) + '" placeholder="e.g. Teams Plan" class="' + CL.inputClass + '" required />' +
-              '</div>' +
-            '</div>' +
-          '</div>' +
-
-          '<!-- Section 2: Product Offer Selection -->' +
-          '<div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">' +
-            '<div class="flex items-center justify-between gap-3 mb-3">' +
-              '<div>' +
-                '<h4 class="text-xs font-heading font-bold text-[var(--foreground)] uppercase tracking-wider m-0 flex items-center gap-2">' +
-                  CRM.icon("Layers", "w-4 h-4 text-[var(--primary)]") + ' 2. Product Offer Selection' +
-                '</h4>' +
-                '<p class="text-[0.72rem] text-[var(--muted-foreground)] mt-0.5 m-0">Products and single offers bundled into this plan (no limit per product)</p>' +
-              '</div>' +
-              '<button type="button" id="btn-add-prod-sel" class="' + ui.btnClass("secondary", "sm") + ' inline-flex items-center gap-1.5 text-xs">' +
-                CRM.icon("Plus", "w-3.5 h-3.5") + ' Add Product Offer' +
+          '<!-- Card 2: Product Offer Selection -->' +
+          E.card("Product Offer Selection", "Layers", '<span class="text-[0.8rem] text-[var(--muted-foreground)]">No limit per product</span>',
+            '<div class="flex flex-col gap-3">' +
+              '<div id="modal-product-selections" class="flex flex-col gap-3"></div>' +
+              '<button type="button" id="modal-btn-add-sel" class="self-start inline-flex items-center gap-2 text-[0.85rem] font-semibold text-[var(--primary)] hover:text-[var(--accent-foreground)] mt-2">' +
+                CRM.icon("Plus", "w-4 h-4") + ' Add' +
               '</button>' +
-            '</div>' +
-            '<div id="modal-product-selections" class="flex flex-col gap-2.5">' +
-              '<!-- Filled dynamically by renderProductSelections() -->' +
-            '</div>' +
-          '</div>' +
+            '</div>'
+          ) +
 
-          '<!-- Section 3: Subscription Limits & Quotas -->' +
-          '<div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">' +
-            '<h4 class="text-xs font-heading font-bold text-[var(--foreground)] uppercase tracking-wider mb-4 flex items-center gap-2">' +
-              CRM.icon("ShieldCheck", "w-4 h-4 text-[var(--primary)]") + ' 3. Subscription Options & Limits' +
-            '</h4>' +
-            '<div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">' +
-              '<div>' +
-                '<label for="off-sub-type" class="block text-xs font-bold text-[var(--foreground)] mb-1">Subscription Type <span class="text-[var(--destructive)]">*</span></label>' +
-                '<select id="off-sub-type" class="' + CL.inputClass + '">' +
-                  '<option value="PER_USER" ' + (subscriptionType === 'PER_USER' ? 'selected' : '') + '>Per User</option>' +
-                  '<option value="FLAT" ' + (subscriptionType === 'FLAT' ? 'selected' : '') + '>Flat / Periodic</option>' +
-                  '<option value="PER_TRANSACTION" ' + (subscriptionType === 'PER_TRANSACTION' ? 'selected' : '') + '>Per Transaction</option>' +
-                '</select>' +
-              '</div>' +
-              '<div>' +
-                '<label for="off-user-min" class="block text-xs font-bold text-[var(--foreground)] mb-1">User License Min</label>' +
-                '<input type="number" id="off-user-min" min="1" value="' + userLicenseMin + '" class="' + CL.inputClass + '" />' +
-              '</div>' +
-              '<div>' +
-                '<label for="off-user-max" class="block text-xs font-bold text-[var(--foreground)] mb-1">User License Max</label>' +
-                '<input type="number" id="off-user-max" min="1" value="' + userLicenseMax + '" class="' + CL.inputClass + '" />' +
-              '</div>' +
-              '<div>' +
-                '<label for="off-storage" class="block text-xs font-bold text-[var(--foreground)] mb-1">Storage (in GB)</label>' +
-                '<input type="number" id="off-storage" min="0" value="' + storageGb + '" class="' + CL.inputClass + '" />' +
-              '</div>' +
-            '</div>' +
+          '<!-- Card 3: Add Bundle Group -->' +
+          E.card("Add Bundle Group", "Boxes", "",
+            '<div class="max-w-sm">' +
+              E.field({ label: "Bundle Group", required: true },
+                ui.select({
+                  options: ["Select Bundle Group"].concat(PM.useBundleGroups().map(function (g) { return g.name; })),
+                  value: bundleGroup || "Select Bundle Group",
+                  attrs: 'id="modal-bundle-group"'
+                })
+              ) +
+            '</div>'
+          ) +
 
-            '<!-- Interactive Trial Toggle -->' +
-            '<div class="flex items-center justify-between p-3.5 rounded-xl border border-[var(--border)] bg-[var(--background)]">' +
-              '<div>' +
-                '<div class="text-sm font-semibold text-[var(--foreground)]">Available for trial</div>' +
-                '<div class="text-xs text-[var(--muted-foreground)]">Is this bundle available for trial?</div>' +
+          '<!-- Card 4: Subscription Options & Limits -->' +
+          E.card("Subscription Options & Limits", "Banknote", "",
+            '<div class="flex flex-col gap-5">' +
+              E.field({ label: "Subscription Type", required: true, cls: "max-w-sm" },
+                ui.select({
+                  options: PM.SUBSCRIPTION_TYPES.map(function (t) { return PM.SUBSCRIPTION_TYPE_LABEL[t]; }),
+                  value: PM.SUBSCRIPTION_TYPE_LABEL[subscriptionType],
+                  attrs: 'id="modal-subscription-type"'
+                })
+              ) +
+              '<div id="modal-pm-container"></div>' +
+              '<div class="grid grid-cols-1 md:grid-cols-3 gap-5 mt-2">' +
+                E.field({ label: "User License Min" },
+                  '<input id="modal-lic-min" type="number" min="1" class="' + E.inputClass + '" value="' + userLicenseMin + '" />'
+                ) +
+                E.field({ label: "User License Max" },
+                  '<input id="modal-lic-max" type="number" min="1" class="' + E.inputClass + '" value="' + userLicenseMax + '" />'
+                ) +
+                E.field({ label: "Storage (in GB)" },
+                  '<input id="modal-storage-gb" type="number" min="0" class="' + E.inputClass + '" value="' + storageGb + '" />'
+                ) +
               '</div>' +
-              '<button type="button" role="switch" aria-checked="' + (hasTrial ? 'true' : 'false') + '" id="modal-trial-switch" ' +
-                'class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full p-0 border-0 transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-[var(--ring)] focus:ring-offset-2" ' +
-                'style="background-color: ' + (hasTrial ? '#2563eb' : '#cbd5e1') + ';">' +
-                '<span class="pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-md transition-all duration-200 ease-in-out" ' +
-                  'style="position: absolute; top: 2px; left: ' + (hasTrial ? '22px' : '2px') + ';"></span>' +
-              '</button>' +
-            '</div>' +
-          '</div>' +
-
-          '<!-- Section 4: Regional Multi-Currency Pricing Matrix -->' +
-          '<div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">' +
-            '<div class="flex items-center justify-between gap-3 mb-3">' +
-              '<div>' +
-                '<h4 class="text-xs font-heading font-bold text-[var(--foreground)] uppercase tracking-wider m-0 flex items-center gap-2">' +
-                  CRM.icon("Globe", "w-4 h-4 text-[var(--primary)]") + ' 4. Regional Pricing Matrix (All Currencies)' +
-                '</h4>' +
-                '<p class="text-[0.72rem] text-[var(--muted-foreground)] mt-0.5 m-0">Regional pricing across all currencies and billing periods (filled or unfilled)</p>' +
+              '<div class="mt-2 pt-4 border-t border-[var(--border)]">' +
+                E.switchRow("trial", "Available for trial", "Is this bundle available for trial?", hasTrial) +
               '</div>' +
-            '</div>' +
+              '<div id="modal-trial-details" class="' + (hasTrial ? '' : 'hidden ') + 'flex flex-col gap-2 pl-1">' +
+                '<div class="grid grid-cols-1 md:grid-cols-2 gap-5">' +
+                  E.field({ label: "Trial Duration (days)" },
+                    '<input id="modal-trial-days" type="number" min="1" class="' + E.inputClass + '" value="' + trialDurationDays + '" placeholder="e.g. 14" />'
+                  ) +
+                  E.field({ label: "When Trial Expires, Downgrade To" },
+                    '<div id="modal-downgrade-wrap">' + renderDowngradeSelect() + '</div>'
+                  ) +
+                '</div>' +
+                '<p class="text-[0.8rem] text-[var(--muted-foreground)] m-0">' +
+                  'Applies to any plan with trial enabled — not only the free plan. When the trial period above elapses without the subscriber upgrading, they are automatically moved to the plan selected here. Leave this as "No automatic downgrade" to only notify the subscriber instead.' +
+                '</p>' +
+              '</div>' +
+            '</div>'
+          ) +
 
-            enterpriseBlockHtml +
-
-            '<div id="modal-matrix-section" class="' + (isEnterprise ? 'hidden ' : '') + 'mt-3">' +
-              pricingMatrixTableHtml +
-            '</div>' +
-          '</div>' +
-
-          '<!-- Section 5: Scope & Status -->' +
-          '<div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">' +
-            '<h4 class="text-xs font-heading font-bold text-[var(--foreground)] uppercase tracking-wider mb-4 flex items-center gap-2">' +
-              CRM.icon("FileText", "w-4 h-4 text-[var(--primary)]") + ' 5. Feature Scope & Status' +
-            '</h4>' +
+          '<!-- Card 5: Other Information -->' +
+          E.card("Other Information", "Gift", "",
             '<div class="flex flex-col gap-4">' +
+              E.switchRow("recommended", "Recommended offer", "Is this a recommended bundle offer?", isRecommended) +
+              E.switchRow("web-visibility", "Visible on Website", "Show this bundle offer on public website and portal pricing pages", webVisibility) +
+              '<div class="grid grid-cols-1 md:grid-cols-2 gap-5">' +
+                E.field({ label: "Priority", hint: "Lower numbers appear first." },
+                  '<input id="modal-bundle-priority" type="number" min="1" class="' + cn(E.inputClass, "w-32") + '" value="' + priority + '" />'
+                ) +
+                E.field({ label: "Status" },
+                  ui.select({
+                    options: ["Active", "Inactive"],
+                    value: status,
+                    attrs: 'id="modal-status"'
+                  })
+                ) +
+              '</div>' +
               '<div>' +
-                '<label for="off-scope" class="block text-xs font-bold text-[var(--foreground)] mb-1">Feature Scope & Capabilities Summary</label>' +
-                '<textarea id="off-scope" rows="2" class="' + CL.textareaClass + '" placeholder="e.g. Standard features across board">' + esc(featureScope) + '</textarea>' +
+                E.field({ label: "Feature Scope & Capabilities Summary" },
+                  '<textarea id="modal-feature-scope" rows="2" class="' + cn(E.inputClass, "h-auto py-2.5") + '" placeholder="e.g. Standard features across board">' + esc(featureScope) + '</textarea>'
+                ) +
               '</div>' +
-              '<div class="grid grid-cols-1 md:grid-cols-2 gap-4">' +
-                '<div>' +
-                  '<label for="off-status" class="block text-xs font-bold text-[var(--foreground)] mb-1">Status</label>' +
-                  '<select id="off-status" class="' + CL.inputClass + '">' +
-                    '<option value="Active" ' + (status === 'Active' ? 'selected' : '') + '>Active</option>' +
-                    '<option value="Inactive" ' + (status === 'Inactive' ? 'selected' : '') + '>Inactive</option>' +
-                  '</select>' +
-                '</div>' +
-                '<div>' +
-                  '<label for="off-web" class="block text-xs font-bold text-[var(--foreground)] mb-1">Web Visibility</label>' +
-                  '<select id="off-web" class="' + CL.inputClass + '">' +
-                    '<option value="true" ' + (webVisibility ? 'selected' : '') + '>Visible on Website (ON)</option>' +
-                    '<option value="false" ' + (!webVisibility ? 'selected' : '') + '>Hidden from Website (OFF)</option>' +
-                  '</select>' +
-                '</div>' +
-              '</div>' +
-            '</div>' +
-          '</div>' +
+            '</div>'
+          ) +
 
-        '</form>';
+        '</div>';
 
         var footerHtml = '<div class="flex items-center justify-between gap-3 w-full">' +
           '<div class="text-xs text-[var(--muted-foreground)]">' +
-            (isEdit ? ('Editing ' + esc(bundleName) + ' (' + esc(bundleCode) + ')') : ('Creating new plan under ' + esc(groupName))) +
+            (isEdit ? ('Editing ' + esc(bundleName) + ' (' + esc(bundleCode) + ')') : ('Creating new plan under ' + esc(bundleGroup))) +
           '</div>' +
           '<div class="flex items-center gap-2.5">' +
             '<button type="button" data-cancel class="' + ui.btnClass("outline", "default") + '">Cancel</button>' +
@@ -371,193 +291,202 @@
           title: isEdit ? ("Edit Plan · " + bundleName) : ("Add New Plan to " + groupName),
           body: formHtml,
           footer: footerHtml,
-          maxWidth: "max-w-4xl",
+          maxWidth: "max-w-5xl",
         });
 
-        // Dynamic Product Offer Selections render
+        // Ensure strictly bounded and comfortable height so dialog body scrolls smoothly
+        if (m.panel) {
+          m.panel.style.maxHeight = "calc(100vh - 2.5rem)";
+        }
+        if (m.body) {
+          m.body.style.maxHeight = "calc(100vh - 13rem)";
+          m.body.style.overflowY = "auto";
+          m.body.style.overscrollBehavior = "contain";
+        }
+
         function renderProductSelections() {
           var container = m.body.querySelector("#modal-product-selections");
           if (!container) return;
           if (currentSelections.length === 0) {
-            container.innerHTML = '<p class="text-xs text-[var(--muted-foreground)] m-0 py-2">No product offers bundled yet. Click "+ Add Product Offer" above to add a product.</p>';
+            container.innerHTML = '<p class="text-[0.85rem] text-[var(--muted-foreground)] m-0">No product offer added yet.</p>';
             return;
           }
-          container.innerHTML = currentSelections.map(function (sel, idx) {
+          container.innerHTML = currentSelections.map(function (sel, i) {
             var offers = sel.product ? PM.singleOffersForProduct(sel.product) : [];
-            var prodOptions = allProducts.map(function (p) {
-              return '<option value="' + esc(p.name) + '" ' + (sel.product === p.name ? 'selected' : '') + '>' + esc(p.name) + '</option>';
-            }).join("");
-            var offOptions = '<option value="">Select Product Offer</option>' + offers.map(function (o) {
-              return '<option value="' + esc(o.id) + '" ' + (sel.offerId === o.id ? 'selected' : '') + '>' + esc(o.offerName) + ' (' + esc(o.offerCode) + ')</option>';
-            }).join("");
-
-            return '<div class="flex items-center gap-3 p-3 rounded-lg border border-[var(--border)] bg-[var(--background)]">' +
+            var selectedOffer = offers.filter(function (o2) { return o2.id === sel.offerId; })[0];
+            return '<div class="flex items-center gap-3">' +
               '<div class="flex-1">' +
-                '<label class="block text-[0.7rem] font-bold text-[var(--muted-foreground)] mb-1">Product</label>' +
-                '<select class="data-sel-prod ' + CL.inputClass + ' text-xs h-9">' + prodOptions + '</select>' +
+                ui.select({
+                  options: ["Select Product"].concat(allProducts.map(function (p) { return p.name; })),
+                  value: sel.product || "Select Product",
+                  attrs: 'data-modal-sel-prod="' + i + '"'
+                }) +
               '</div>' +
               '<div class="flex-1">' +
-                '<label class="block text-[0.7rem] font-bold text-[var(--muted-foreground)] mb-1">Product Offer</label>' +
-                '<select class="data-sel-offer ' + CL.inputClass + ' text-xs h-9">' + offOptions + '</select>' +
+                ui.select({
+                  options: ["Select Product Offer"].concat(offers.map(offerLabel)),
+                  value: selectedOffer ? offerLabel(selectedOffer) : "Select Product Offer",
+                  attrs: 'data-modal-sel-offer="' + i + '"'
+                }) +
               '</div>' +
-              '<button type="button" data-remove-sel="' + idx + '" class="w-8 h-8 shrink-0 rounded-md flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--destructive)] hover:bg-[rgba(239,68,68,.1)] transition-colors mt-4" title="Remove product">' +
+              '<button type="button" data-modal-sel-remove="' + i + '" class="w-9 h-9 shrink-0 rounded-md flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--destructive)] hover:bg-[rgba(239,68,68,.1)] transition-colors">' +
                 CRM.icon("Trash2", "w-4 h-4") +
               '</button>' +
             '</div>';
           }).join("");
-
           CRM.hydrateIcons(container);
-
-          // Listeners for product & offer changes
-          container.querySelectorAll(".data-sel-prod").forEach(function (selEl, i) {
-            selEl.addEventListener("change", function () {
-              currentSelections[i].product = selEl.value;
-              currentSelections[i].offerId = "";
-              renderProductSelections();
-            });
-          });
-
-          container.querySelectorAll(".data-sel-offer").forEach(function (selEl, i) {
-            selEl.addEventListener("change", function () {
-              currentSelections[i].offerId = selEl.value;
-            });
-          });
-
-          container.querySelectorAll("[data-remove-sel]").forEach(function (btn) {
-            btn.addEventListener("click", function () {
-              var idx = parseInt(btn.getAttribute("data-remove-sel"), 10);
-              currentSelections.splice(idx, 1);
-              renderProductSelections();
-            });
-          });
         }
-
         renderProductSelections();
 
-        // "+ Add Product Offer" button
-        var btnAddSel = m.body.querySelector("#btn-add-prod-sel");
-        if (btnAddSel) {
-          btnAddSel.addEventListener("click", function () {
-            currentSelections.push({
-              product: allProducts[0] ? allProducts[0].name : "Customer Order Management.",
-              offerId: "",
-            });
-            renderProductSelections();
-          });
+        function updateSwitch(key, val) {
+          var btn = m.body.querySelector('[data-switch-knob="' + key + '"]');
+          if (!btn) return;
+          btn.setAttribute("aria-checked", val ? "true" : "false");
+          btn.style.backgroundColor = val ? "#2563eb" : "#cbd5e1";
+          var knob = btn.querySelector("span");
+          if (knob) knob.style.left = val ? "22px" : "2px";
         }
 
-        // Toggle custom pricing (only when creating a new plan)
-        var customCheck = m.body.querySelector("#off-is-custom");
-        var matrixSec = m.body.querySelector("#modal-matrix-section");
-        if (customCheck && matrixSec) {
-          customCheck.addEventListener("change", function () {
-            if (customCheck.checked) {
-              matrixSec.classList.add("hidden");
-            } else {
-              matrixSec.classList.remove("hidden");
-            }
-          });
+        // Setup Pricing Matrix
+        var pmContainer = m.body.querySelector("#modal-pm-container");
+        function renderPM() {
+          var billingModel = PM.subscriptionTypeToBillingModel(subscriptionType);
+          pmContainer.innerHTML = E.pricingMatrix(pricingOptions, billingModel, pmContainer);
+          CRM.hydrateIcons(pmContainer);
         }
-
-        // Interactive Magic Button: Fill annual prices at 10x monthly
-        var btnMagic = m.body.querySelector("#btn-fill-annual-magic");
-        if (btnMagic) {
-          btnMagic.addEventListener("click", function () {
-            var filledCount = 0;
-            currencies.forEach(function (c) {
-              var mInput = m.body.querySelector('[data-matrix-price="' + c + '|MONTHLY"]');
-              var aInput = m.body.querySelector('[data-matrix-price="' + c + '|ANNUALLY"]');
-              if (mInput && aInput && mInput.value.trim() !== "" && aInput.value.trim() === "") {
-                var val = Number(mInput.value);
-                if (!isNaN(val) && val >= 0) {
-                  aInput.value = val * 10;
-                  filledCount++;
-                }
-              }
-            });
-            if (filledCount > 0) {
-              CRM.toast.success("Filled " + filledCount + " annual regional price(s) at 10× monthly!");
-            } else {
-              CRM.toast.info("No empty annual prices to fill (enter monthly prices first)");
-            }
-          });
-        }
-
-        // Interactive trial switch toggle
-        var trialSwitch = m.body.querySelector("#modal-trial-switch");
-        var trialKnob = trialSwitch.querySelector("span");
-        trialSwitch.addEventListener("click", function () {
-          hasTrial = !hasTrial;
-          trialSwitch.setAttribute("aria-checked", hasTrial ? "true" : "false");
-          trialSwitch.style.backgroundColor = hasTrial ? "#2563eb" : "#cbd5e1";
-          trialKnob.style.left = hasTrial ? "22px" : "2px";
+        renderPM();
+        E.bindPricingMatrix(pmContainer, function () { return pricingOptions; }, function (next) {
+          pricingOptions = next;
+          renderPM();
         });
 
-        // Cancel button
+        // Event Listeners for form controls
+        m.body.addEventListener("click", function (e) {
+          var t;
+          if ((t = e.target.closest('[data-switch-knob="trial"]'))) {
+            e.preventDefault();
+            hasTrial = !hasTrial;
+            updateSwitch("trial", hasTrial);
+            var td = m.body.querySelector("#modal-trial-details");
+            if (td) td.classList.toggle("hidden", !hasTrial);
+            return;
+          }
+          if ((t = e.target.closest('[data-switch-knob="recommended"]'))) {
+            e.preventDefault();
+            isRecommended = !isRecommended;
+            updateSwitch("recommended", isRecommended);
+            return;
+          }
+          if ((t = e.target.closest('[data-switch-knob="web-visibility"]'))) {
+            e.preventDefault();
+            webVisibility = !webVisibility;
+            updateSwitch("web-visibility", webVisibility);
+            return;
+          }
+          if (e.target.closest("#modal-btn-add-sel")) {
+            currentSelections.push({ product: "", offerId: "" });
+            renderProductSelections();
+            return;
+          }
+          if ((t = e.target.closest("[data-modal-sel-remove]"))) {
+            var idx = +t.getAttribute("data-modal-sel-remove");
+            currentSelections.splice(idx, 1);
+            renderProductSelections();
+            return;
+          }
+        });
+
+        m.el.addEventListener("crm:select", function (e) {
+          var t;
+          if ((t = e.target.closest("[data-modal-sel-prod]"))) {
+            var i = +t.getAttribute("data-modal-sel-prod");
+            currentSelections[i].product = e.detail.value === "Select Product" ? "" : e.detail.value;
+            currentSelections[i].offerId = "";
+            renderProductSelections();
+            return;
+          }
+          if ((t = e.target.closest("[data-modal-sel-offer]"))) {
+            var j = +t.getAttribute("data-modal-sel-offer");
+            var sel = currentSelections[j];
+            var offers = sel && sel.product ? PM.singleOffersForProduct(sel.product) : [];
+            var picked = offers.filter(function (o) { return offerLabel(o) === e.detail.value; })[0];
+            currentSelections[j].offerId = picked ? picked.id : "";
+            return;
+          }
+          if (e.target.closest("#modal-tenant-type")) {
+            tenantType = e.detail.value;
+            return;
+          }
+          if (e.target.closest("#modal-bundle-group")) {
+            bundleGroup = e.detail.value === "Select Bundle Group" ? "" : e.detail.value;
+            var wrap = m.body.querySelector("#modal-downgrade-wrap");
+            if (wrap) { wrap.innerHTML = renderDowngradeSelect(); CRM.hydrateIcons(wrap); }
+            return;
+          }
+          if (e.target.closest("#modal-subscription-type")) {
+            var subKey = Object.keys(PM.SUBSCRIPTION_TYPE_LABEL).filter(function (k) { return PM.SUBSCRIPTION_TYPE_LABEL[k] === e.detail.value; })[0];
+            subscriptionType = subKey || "PER_USER";
+            renderPM();
+            return;
+          }
+          if (e.target.closest("#modal-status")) {
+            status = e.detail.value;
+            return;
+          }
+          if (e.target.closest("#modal-downgrade-offer")) {
+            var cand = getDowngradeCandidates().filter(function (o) { return downgradeLabel(o) === e.detail.value; })[0];
+            downgradeToOfferId = cand ? cand.id : "";
+            return;
+          }
+        });
+
         m.footer.querySelector("[data-cancel]").addEventListener("click", function () {
           m.close();
         });
 
-        // Submit button
         m.footer.querySelector("#modal-submit-btn").addEventListener("click", function () {
-          var nameInput = m.body.querySelector("#off-name");
-          var codeInput = m.body.querySelector("#off-code");
-          if (!nameInput.value.trim()) {
-            CRM.toast.warning("Plan name is required");
-            nameInput.focus();
+          var nameInput = m.body.querySelector("#modal-bundle-name");
+          var codeInput = m.body.querySelector("#modal-bundle-code");
+          var nameVal = (nameInput ? nameInput.value : "").trim();
+          var codeVal = (codeInput ? codeInput.value : "").trim();
+
+          if (!nameVal) {
+            CRM.toast.warning("Bundle Offer Name is required");
+            if (nameInput) nameInput.focus();
             return;
           }
-          if (!codeInput.value.trim()) {
-            CRM.toast.warning("Plan code is required");
-            codeInput.focus();
+          if (!codeVal) {
+            CRM.toast.warning("Bundle Offer Code is required");
+            if (codeInput) codeInput.focus();
             return;
           }
 
-          var isCustom = isEnterprise;
-          if (!offer && customCheck) {
-            isCustom = customCheck.checked;
-          }
-
-          // Gather regional pricing matrix options
-          var pricingOptions = [];
-          if (!isCustom) {
-            currencies.forEach(function (c) {
-              var mInput = m.body.querySelector('[data-matrix-price="' + c + '|MONTHLY"]');
-              var aInput = m.body.querySelector('[data-matrix-price="' + c + '|ANNUALLY"]');
-              if (mInput && mInput.value.trim() !== "") {
-                pricingOptions.push({ currency: c, period: "MONTHLY", amount: Number(mInput.value) });
-              }
-              if (aInput && aInput.value.trim() !== "") {
-                pricingOptions.push({ currency: c, period: "ANNUAL", amount: Number(aInput.value) });
-              }
-            });
-          }
-
-          var uMin = Math.max(1, parseInt(m.body.querySelector("#off-user-min").value, 10) || 1);
-          var uMax = Math.max(uMin, parseInt(m.body.querySelector("#off-user-max").value, 10) || 1);
-          var sGb = Math.max(0, parseInt(m.body.querySelector("#off-storage").value, 10) || 0);
-          var scope = m.body.querySelector("#off-scope").value.trim();
-          var stat = m.body.querySelector("#off-status").value;
-          var webVis = m.body.querySelector("#off-web").value === "true";
-          var tenant = m.body.querySelector("#off-tenant").value;
-          var subType = m.body.querySelector("#off-sub-type").value;
+          var licMinVal = parseInt((m.body.querySelector("#modal-lic-min") || {}).value, 10) || 1;
+          var licMaxVal = parseInt((m.body.querySelector("#modal-lic-max") || {}).value, 10) || 1;
+          var storageVal = parseInt((m.body.querySelector("#modal-storage-gb") || {}).value, 10) || 0;
+          var priorityVal = parseInt((m.body.querySelector("#modal-bundle-priority") || {}).value, 10) || 1;
+          var trialDaysVal = parseInt((m.body.querySelector("#modal-trial-days") || {}).value, 10) || 0;
+          var scopeVal = ((m.body.querySelector("#modal-feature-scope") || {}).value || "").trim();
 
           var payload = {
-            bundleName: nameInput.value.trim(),
-            bundleCode: codeInput.value.trim(),
-            bundleGroup: groupName,
-            tenantType: tenant,
-            subscriptionType: subType,
+            bundleName: nameVal,
+            bundleCode: codeVal,
+            bundleGroup: bundleGroup.trim() || groupName,
+            tenantType: tenantType,
+            subscriptionType: subscriptionType,
             productOfferSelections: currentSelections.filter(function (x) { return x.product && x.offerId; }),
             pricingOptions: pricingOptions,
-            userLicenseMin: uMin,
-            userLicenseMax: uMax,
-            storageGb: sGb,
+            userLicenseMin: Math.max(1, licMinVal),
+            userLicenseMax: Math.max(licMinVal, licMaxVal),
+            storageGb: Math.max(0, storageVal),
             hasTrial: hasTrial,
-            isCustomContact: isCustom,
-            featureScope: scope || (isCustom ? "Custom enterprise requests & bespoke customer SLAs" : "Standard features across board"),
-            status: stat,
-            webVisibility: webVis,
+            trialDurationDays: hasTrial ? Math.max(0, trialDaysVal) : 0,
+            downgradeToOfferId: hasTrial ? downgradeToOfferId : "",
+            isRecommended: isRecommended,
+            priority: Math.max(1, priorityVal),
+            featureScope: scopeVal || (isEnterprise ? "Custom enterprise requests & bespoke customer SLAs" : "Standard features across board"),
+            status: status,
+            webVisibility: webVisibility,
           };
 
           if (isEdit) {

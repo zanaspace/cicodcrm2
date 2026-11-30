@@ -6,8 +6,8 @@
  */
 (function () {
   "use strict";
-  var CRM = window.CRM, cn = CRM.cn, esc = CRM.esc, icon = CRM.icon;
-  var K = CRM.lib("mock/catalogue"), fmt = CRM.fmt;
+  var CRM = window.CRM, cn = CRM.cn, esc = CRM.esc, icon = CRM.icon, ui = CRM.ui;
+  var K = CRM.lib("mock/catalogue"), ST = CRM.lib("mock/settings"), fmt = CRM.fmt;
   var E = (CRM.editor = {});
 
   E.inputClass = "w-full h-10 px-3 rounded-md border-[1.5px] border-[var(--input)] bg-[var(--background)] text-[0.9rem] text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)] disabled:opacity-60";
@@ -87,45 +87,286 @@
     return undefined;
   });
 
-  /** <PricingMatrix prices model>. Wire it with E.bindPricingMatrix(container, getPrices, setPrices). */
-  E.pricingMatrix = function (prices, model) {
-    var th = "h-11 px-4 text-left font-heading text-[0.75rem] font-semibold text-[var(--muted-foreground)] uppercase tracking-wider";
-    var h = '<div class="flex flex-col gap-4"><div class="overflow-hidden rounded-lg border border-[var(--border)]"><table class="w-full text-[0.9rem]"><thead class="bg-[var(--background)]"><tr><th class="' + th + '">Currency</th>' +
-      K.PERIODS.map(function (p) { return '<th class="' + th + '">' + esc(K.PERIOD_LABEL[p]) + ' <span class="normal-case font-normal">(' + esc(K.unitLabel(model) || "flat") + "/" + (p === "MONTHLY" ? "mo" : "yr") + ")</span></th>"; }).join("") +
-      "</tr></thead><tbody>";
-    K.CURRENCIES.forEach(function (c) {
-      var row = K.PERIODS.map(function (p) { return amountOf(prices, c, p); });
-      var partial = row.some(function (v) { return v; }) && row.some(function (v) { return !v; });
-      h += '<tr class="border-t border-[var(--border)]"><td class="px-4 py-3 font-semibold whitespace-nowrap">' + c + (c === "NGN" ? '<span class="text-[var(--destructive)]"> *</span>' : "") +
-        (partial ? icon("AlertTriangle", "inline w-3.5 h-3.5 ml-2 text-[var(--warning)]", { "aria-label": "Missing one period", "aria-hidden": "false" }) : "") + "</td>";
-      K.PERIODS.forEach(function (p, i) {
-        h += '<td class="px-4 py-2"><div class="' + cn("flex items-center rounded-md border-[1.5px] bg-[var(--background)] focus-within:border-[var(--ring)]", partial && !row[i] ? "border-[var(--warning)]" : "border-[var(--input)]") + '">' +
-          '<span class="pl-3 text-[var(--muted-foreground)]">' + fmt.CURRENCY_SYMBOL[c] + "</span>" +
-          '<input inputmode="decimal" data-price="' + c + "|" + p + '" data-keep="price-' + c + "-" + p + '" aria-label="' + c + " " + esc(K.PERIOD_LABEL[p]) + ' price" value="' + (row[i] === undefined ? "" : row[i]) + '" placeholder="Not offered" class="w-full h-9 px-2 bg-transparent font-mono text-[0.9rem] focus:outline-none placeholder:font-sans placeholder:text-[var(--muted-foreground)]/70" /></div></td>';
-      });
-      h += "</tr>";
+  function pmDraft(container) {
+    var blank = { coverageKind: "", coverageName: "", currency: "", asDefault: false, monthlyPrice: "", annualPrice: "" };
+    if (!container) return blank;
+    if (!container.__pmDraft) container.__pmDraft = blank;
+    return container.__pmDraft;
+  }
+  function pmField(label, value) {
+    return '<div><div class="text-[0.75rem] font-bold text-[var(--muted-foreground)] uppercase tracking-wider mb-1">' + label + '</div><div class="text-[0.92rem] font-semibold text-[var(--foreground)]">' + value + "</div></div>";
+  }
+  function pmCurrencyOptions() {
+    var enabled = ST.currenciesStore.get().filter(function (c) { return c.enabled; }).map(function (c) { return c.code; });
+    return K.CURRENCIES.filter(function (c) { return enabled.indexOf(c) >= 0; });
+  }
+  function pmContinents() {
+    var all = ST.countriesStore.get().map(function (c) { return c.continent; });
+    return all.filter(function (c, i) { return all.indexOf(c) === i; }).sort();
+  }
+
+  function groupPricingRows(prices) {
+    var groups = [];
+    var map = {};
+    prices.forEach(function (row, idx) {
+      var cKind = (row.coverage && row.coverage.kind) || "COUNTRY";
+      var cName = (row.coverage && row.coverage.name) || "Global";
+      var curr = row.currency || "USD";
+      var key = cKind + "::" + cName + "::" + curr;
+      if (!map[key]) {
+        map[key] = {
+          key: key,
+          coverage: row.coverage,
+          currency: curr,
+          isDefault: !!row.isDefault,
+          monthly: null,
+          annually: null,
+          rowIndices: []
+        };
+        groups.push(map[key]);
+      }
+      if (row.isDefault) map[key].isDefault = true;
+      map[key].rowIndices.push(idx);
+      if (row.period === "MONTHLY") map[key].monthly = row;
+      else if (row.period === "ANNUALLY") map[key].annually = row;
     });
-    h += '</tbody></table></div><button type="button" data-fill-annual class="self-start inline-flex items-center gap-2 text-[0.85rem] font-semibold text-[var(--primary)] hover:text-[var(--accent-foreground)]">' + icon("Wand2", "w-4 h-4") + " Fill empty annual prices at 10× monthly (2 months free)</button></div>";
+    return groups;
+  }
+
+  /**
+   * <PricingMatrix prices model container>.
+   * Groups saved pricing options by Region/Country and Currency into a single card per region,
+   * displaying both Monthly and Yearly/Annually prices together.
+   * In the draft form, allows configuring Monthly and Yearly prices simultaneously.
+   */
+  E.pricingMatrix = function (prices, model, container) {
+    var draft = pmDraft(container);
+    var h = '<div class="flex flex-col gap-4">';
+    if (prices.length === 0) {
+      h += '<p class="text-[0.85rem] text-[var(--muted-foreground)] m-0">No pricing options yet — add one below.</p>';
+    } else {
+      var groups = groupPricingRows(prices);
+      h += '<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-2">' + groups.map(function (grp) {
+        var sym = fmt.CURRENCY_SYMBOL[grp.currency] || grp.currency;
+        var unit = esc(K.unitLabel(model) || "flat");
+        var coverageLabel = grp.coverage && grp.coverage.kind === "CONTINENT" ? "Continent" : "Country";
+        var coverageVal = esc((grp.coverage && grp.coverage.name) || "—");
+
+        var monthlyVal = grp.monthly
+          ? sym + Number(grp.monthly.amount).toLocaleString()
+          : '<span class="text-[var(--muted-foreground)] text-[0.82rem] font-normal italic">Not configured</span>';
+
+        var annualVal = grp.annually
+          ? sym + Number(grp.annually.amount).toLocaleString()
+          : '<span class="text-[var(--muted-foreground)] text-[0.82rem] font-normal italic">Not configured</span>';
+
+        return '<div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between gap-3">' +
+          '<div class="flex items-start justify-between gap-2">' +
+            '<div class="min-w-0 flex-1">' +
+              '<div class="text-[0.7rem] font-bold text-[var(--muted-foreground)] uppercase tracking-wider">' + coverageLabel + '</div>' +
+              '<div class="font-heading font-bold text-[1rem] text-[var(--foreground)] truncate mt-0.5" title="' + coverageVal + '">' + coverageVal + '</div>' +
+            '</div>' +
+            '<div class="flex flex-col items-end gap-1 shrink-0">' +
+              '<span class="inline-flex items-center px-2 py-0.5 rounded text-[0.75rem] font-bold bg-[var(--accent)] text-[var(--accent-foreground)] border border-[var(--border)]">' + sym + ' ' + grp.currency + '</span>' +
+              (grp.isDefault ? '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--success)]/15 text-[var(--success)] text-[0.68rem] font-bold">' + icon("Check", "w-3 h-3") + " Default</span>" : "") +
+            '</div>' +
+          '</div>' +
+          '<div class="rounded-lg bg-[var(--background)]/70 border border-[var(--border)]/70 p-2.5 flex flex-col gap-2">' +
+            '<div class="flex items-baseline justify-between gap-2">' +
+              '<span class="text-[0.7rem] font-bold text-[var(--muted-foreground)] uppercase tracking-wider">Monthly <span class="normal-case font-normal text-[0.68rem]">(' + unit + ')</span></span>' +
+              '<span class="font-bold text-[0.92rem] text-[var(--foreground)]">' + monthlyVal + '</span>' +
+            '</div>' +
+            '<div class="h-px bg-[var(--border)]/50"></div>' +
+            '<div class="flex items-baseline justify-between gap-2">' +
+              '<span class="text-[0.7rem] font-bold text-[var(--muted-foreground)] uppercase tracking-wider">Annually <span class="normal-case font-normal text-[0.68rem]">(' + unit + ')</span></span>' +
+              '<span class="font-bold text-[0.92rem] text-[var(--foreground)]">' + annualVal + '</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="flex items-center justify-between pt-1 border-t border-[var(--border)]/40 mt-auto">' +
+            '<button type="button" data-pm-remove-group="' + esc(grp.key) + '" class="text-[0.78rem] font-semibold text-[var(--destructive)] hover:underline inline-flex items-center gap-1">' +
+              icon("Trash2", "w-3.5 h-3.5") + ' Remove' +
+            '</button>' +
+          '</div>' +
+        '</div>';
+      }).join("") + "</div>";
+    }
+
+    var coverageNameOptions = draft.coverageKind === "CONTINENT" ? pmContinents() : ST.countriesStore.get().map(function (c) { return c.name; });
+
+    h += '<div class="rounded-xl border-2 border-dashed border-[var(--border)] p-5 flex flex-col gap-4 bg-[var(--card)]/40">' +
+      '<div class="text-[0.88rem] font-bold text-[var(--foreground)]">Add Regional Pricing</div>' +
+      '<div class="' + cn("grid gap-4", draft.coverageKind ? "sm:grid-cols-3" : "sm:grid-cols-1") + '">' +
+        '<label class="flex flex-col gap-1.5"><span class="text-[0.85rem] font-bold">Select Coverage<span class="text-[var(--destructive)]"> *</span></span>' +
+          ui.select({ options: ["Select Coverage", "Continent", "Country"], value: draft.coverageKind ? (draft.coverageKind === "CONTINENT" ? "Continent" : "Country") : "Select Coverage", attrs: "data-pm-coverage-kind" }) +
+        "</label>" +
+        (draft.coverageKind ? '<label class="flex flex-col gap-1.5"><span class="text-[0.85rem] font-bold">' + (draft.coverageKind === "CONTINENT" ? "Continent" : "Country") + '<span class="text-[var(--destructive)]"> *</span></span>' +
+          ui.select({ options: ["Select " + (draft.coverageKind === "CONTINENT" ? "Continent" : "Country")].concat(coverageNameOptions), value: draft.coverageName || "Select " + (draft.coverageKind === "CONTINENT" ? "Continent" : "Country"), attrs: "data-pm-coverage-name" }) +
+          "</label>" : "") +
+        (draft.coverageKind ? '<label class="flex flex-col gap-1.5"><span class="text-[0.85rem] font-bold">Currency<span class="text-[var(--destructive)]"> *</span></span>' +
+          ui.select({ options: ["Select Currency"].concat(pmCurrencyOptions()), value: draft.currency || "Select Currency", attrs: "data-pm-currency" }) +
+          "</label>" : "") +
+      "</div>" +
+      '<label class="flex items-center gap-2 text-[0.85rem] font-semibold"><input type="checkbox" data-pm-default' + (draft.asDefault ? " checked" : "") + ' class="w-4 h-4 accent-[var(--primary)]" /> Set as Default (fallback for visitors outside defined regions)</label>' +
+      '<div class="pt-3 border-t border-[var(--border)]">' +
+        '<div class="text-[0.85rem] font-bold text-[var(--foreground)] mb-1">Configure Pricing for Region</div>' +
+        '<p class="text-[0.75rem] text-[var(--muted-foreground)] m-0 mb-3">Add Monthly and/or Annually price at the same time. Leave unfilled if that frequency is not offered.</p>' +
+        '<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">' +
+          '<label class="flex flex-col gap-1.5">' +
+            '<span class="text-[0.82rem] font-bold">Monthly Price (' + esc(K.unitLabel(model) || "flat") + ')</span>' +
+            '<input inputmode="decimal" data-pm-monthly-price data-keep="pm-monthly-price" value="' + esc(draft.monthlyPrice || "") + '" placeholder="e.g. 1000" class="' + E.inputClass + '" />' +
+          '</label>' +
+          '<label class="flex flex-col gap-1.5">' +
+            '<span class="text-[0.82rem] font-bold flex items-center justify-between">' +
+              '<span>Annually / Yearly Price (' + esc(K.unitLabel(model) || "flat") + ')</span>' +
+              '<button type="button" data-pm-calc-annual class="text-[0.75rem] font-semibold text-[var(--primary)] hover:underline" title="Auto-calculate at 10x monthly">🪄 10× Monthly (2 mos free)</button>' +
+            '</span>' +
+            '<input inputmode="decimal" data-pm-annual-price data-keep="pm-annual-price" value="' + esc(draft.annualPrice || "") + '" placeholder="e.g. 10000" class="' + E.inputClass + '" />' +
+          '</label>' +
+        '</div>' +
+      '</div>' +
+      (function () {
+        var hasAtLeastOnePrice = String(draft.monthlyPrice || "").trim() !== "" || String(draft.annualPrice || "").trim() !== "";
+        var canCommit = draft.coverageKind && draft.coverageName && draft.currency && hasAtLeastOnePrice;
+        return '<button type="button" data-pm-commit' + (canCommit ? "" : " disabled") + ' class="self-start h-10 px-6 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] text-[0.85rem] font-bold disabled:opacity-50 disabled:cursor-not-allowed">+ Add Pricing Option</button>';
+      })() +
+    "</div>";
+
+    h += '<button type="button" data-fill-annual class="self-start inline-flex items-center gap-2 text-[0.85rem] font-semibold text-[var(--primary)] hover:text-[var(--accent-foreground)]">' + icon("Wand2", "w-4 h-4") + " Fill empty annual prices at 10× monthly (2 months free)</button></div>";
     return h;
   };
-  /** Handles typing in the matrix and the "fill annual" button; setPrices(next) should re-render. */
+
+  /** Handles coverage/pricing controls, card removal and the "fill annual" button; setPrices(next) should re-render. */
   E.bindPricingMatrix = function (container, getPrices, setPrices) {
+    function draft() { return pmDraft(container); }
+
+    function updateCommitState() {
+      var d = draft();
+      var hasPrice = String(d.monthlyPrice || "").trim() !== "" || String(d.annualPrice || "").trim() !== "";
+      var canCommit = d.coverageKind && d.coverageName && d.currency && hasPrice;
+      var btn = container.querySelector("[data-pm-commit]");
+      if (btn) {
+        if (canCommit) btn.removeAttribute("disabled");
+        else btn.setAttribute("disabled", "disabled");
+      }
+    }
+
     container.addEventListener("input", function (e) {
-      var el = e.target.closest("[data-price]");
-      if (!el) return;
-      var cp = el.getAttribute("data-price").split("|"), c = cp[0], p = cp[1], raw = el.value;
-      var amount = raw === "" ? undefined : Math.max(0, Number(raw.replace(/,/g, "")));
-      var rest = getPrices().filter(function (x) { return !(x.currency === c && x.period === p); });
-      setPrices(amount === undefined || isNaN(amount) ? rest : rest.concat([{ currency: c, period: p, amount: amount }]));
+      if (e.target.closest("[data-pm-monthly-price]")) {
+        draft().monthlyPrice = e.target.value;
+        updateCommitState();
+      } else if (e.target.closest("[data-pm-annual-price]")) {
+        draft().annualPrice = e.target.value;
+        updateCommitState();
+      }
+    });
+    container.addEventListener("change", function (e) {
+      if (e.target.closest("[data-pm-default]")) { draft().asDefault = e.target.checked; }
+    });
+    container.addEventListener("crm:select", function (e) {
+      if (e.target.closest("[data-pm-coverage-kind]")) {
+        var d = draft();
+        d.coverageKind = e.detail.value === "Continent" ? "CONTINENT" : e.detail.value === "Country" ? "COUNTRY" : "";
+        d.coverageName = "";
+        setPrices(getPrices());
+      } else if (e.target.closest("[data-pm-coverage-name]")) {
+        draft().coverageName = e.detail.value.indexOf("Select ") === 0 ? "" : e.detail.value;
+        setPrices(getPrices());
+      } else if (e.target.closest("[data-pm-currency]")) {
+        draft().currency = e.detail.value === "Select Currency" ? "" : e.detail.value;
+        setPrices(getPrices());
+      }
     });
     container.addEventListener("click", function (e) {
-      if (!e.target.closest("[data-fill-annual]")) return;
-      var prices = getPrices(), next = prices.slice();
-      K.CURRENCIES.forEach(function (c) {
-        var m = amountOf(prices, c, "MONTHLY");
-        if (m && !amountOf(prices, c, "ANNUALLY")) next.push({ currency: c, period: "ANNUALLY", amount: m * 10 });
-      });
-      setPrices(next);
+      var t;
+      if (e.target.closest("[data-pm-calc-annual]")) {
+        var d = draft();
+        var mVal = Number(String(d.monthlyPrice || "").replace(/,/g, ""));
+        if (!isNaN(mVal) && mVal > 0) {
+          d.annualPrice = String(mVal * 10);
+          var annualInput = container.querySelector("[data-pm-annual-price]");
+          if (annualInput) annualInput.value = d.annualPrice;
+          updateCommitState();
+        }
+        return;
+      }
+      if ((t = e.target.closest("[data-pm-remove-group]"))) {
+        var key = t.getAttribute("data-pm-remove-group");
+        var next = getPrices().filter(function (row) {
+          var cKind = (row.coverage && row.coverage.kind) || "COUNTRY";
+          var cName = (row.coverage && row.coverage.name) || "Global";
+          var curr = row.currency || "USD";
+          return (cKind + "::" + cName + "::" + curr) !== key;
+        });
+        setPrices(next);
+        return;
+      }
+      if ((t = e.target.closest("[data-pm-remove-row]"))) {
+        var nextOld = getPrices().slice();
+        nextOld.splice(+t.getAttribute("data-pm-remove-row"), 1);
+        setPrices(nextOld);
+        return;
+      }
+      if (e.target.closest("[data-pm-commit]")) {
+        var d3 = draft();
+        if (!d3.coverageKind || !d3.coverageName || !d3.currency) return;
+        var mText = String(d3.monthlyPrice || "").trim();
+        var aText = String(d3.annualPrice || "").trim();
+        if (!mText && !aText) return;
+
+        var mAmount = mText ? Math.max(0, Number(mText.replace(/,/g, ""))) : null;
+        var aAmount = aText ? Math.max(0, Number(aText.replace(/,/g, ""))) : null;
+        if ((mAmount === null || isNaN(mAmount)) && (aAmount === null || isNaN(aAmount))) return;
+
+        // Remove any prior rows matching this coverage and currency
+        var next3 = getPrices().filter(function (x) {
+          var cMatch = x.coverage && x.coverage.kind === d3.coverageKind && x.coverage.name === d3.coverageName;
+          var currMatch = x.currency === d3.currency;
+          return !(cMatch && currMatch);
+        });
+
+        if (d3.asDefault) {
+          next3 = next3.map(function (x) { return Object.assign({}, x, { isDefault: false }); });
+        }
+
+        if (mAmount !== null && !isNaN(mAmount)) {
+          next3.push({
+            currency: d3.currency,
+            period: "MONTHLY",
+            amount: mAmount,
+            coverage: { kind: d3.coverageKind, name: d3.coverageName },
+            isDefault: d3.asDefault
+          });
+        }
+        if (aAmount !== null && !isNaN(aAmount)) {
+          next3.push({
+            currency: d3.currency,
+            period: "ANNUALLY",
+            amount: aAmount,
+            coverage: { kind: d3.coverageKind, name: d3.coverageName },
+            isDefault: d3.asDefault
+          });
+        }
+
+        container.__pmDraft = { coverageKind: "", coverageName: "", currency: "", asDefault: false, monthlyPrice: "", annualPrice: "" };
+        setPrices(next3);
+        return;
+      }
+      if (e.target.closest("[data-fill-annual]")) {
+        var prices = getPrices(), nextAnnual = prices.slice();
+        prices.forEach(function (row) {
+          if (row.period === "MONTHLY") {
+            var hasAnnual = prices.some(function (p) {
+              var cMatch = (!row.coverage && !p.coverage) || (row.coverage && p.coverage && row.coverage.kind === p.coverage.kind && row.coverage.name === p.coverage.name);
+              return p.currency === row.currency && p.period === "ANNUALLY" && cMatch;
+            });
+            if (!hasAnnual) {
+              nextAnnual.push({ currency: row.currency, period: "ANNUALLY", amount: row.amount * 10, coverage: row.coverage, isDefault: row.isDefault });
+            }
+          }
+        });
+        setPrices(nextAnnual);
+        return;
+      }
     });
   };
 
