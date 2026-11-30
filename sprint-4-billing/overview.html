@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Billing overview · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/billing-actions.js"></script>
+</head>
+<!-- Next.js: src/app/crm/billing/page.tsx -> src/app/crm/billing/components/BillingOverview.tsx  (route "/crm/billing") -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/billing">
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, ui = CRM.ui, fmt = CRM.fmt, cn = CRM.cn;
+      var B = CRM.lib("mock/billing"), C = CRM.lib("mock/customers"), K = CRM.lib("mock/catalogue");
+      var formatDateTime = CRM.billingActions.formatDateTime;
+
+      var PERIODS = [{ label: "Last 30 days", days: 30 }, { label: "Last 90 days", days: 90 }, { label: "Last 12 months", days: 365 }];
+      var STALE_AFTER_DAYS = 14;
+      var state = { period: "Last 90 days" };
+
+      function panel(title, subtitle, action, body) {
+        return html`<section class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">
+          <div class="px-6 py-4 border-b border-[var(--border)] bg-[var(--background)] flex items-center justify-between gap-4">
+            <div>
+              <h2 class="text-[0.95rem] font-heading font-bold m-0">${title}</h2>
+              ${subtitle ? html`<p class="m-0 text-[0.8rem] text-[var(--muted-foreground)]">${subtitle}</p>` : ""}
+            </div>
+            ${CRM.raw(action || "")}
+          </div>
+          <div class="p-6">${CRM.raw(body)}</div>
+        </section>`;
+      }
+
+      function render() {
+        var payments = B.paymentsStore.get(), customers = C.useCustomers(), policies = B.policiesStore.get(), pauses = B.pausesStore.get();
+        var plans = K.usePlans(), bundles = K.useBundles();
+        var days = PERIODS.find(function (p) { return p.label === state.period; }).days;
+
+        var ageDays = function (iso) { return -fmt.daysUntil(iso.slice(0, 10)); };
+        var inPeriod = payments.filter(function (p) { return ageDays(B.lastAttemptAt(p)) <= days; });
+        var by = function (s) { return inPeriod.filter(function (p) { return B.paymentStatus(p) === s; }); };
+        var sum = function (list) { return list.reduce(function (t, p) { return t + p.amount; }, 0); };
+        var everFailed = inPeriod.filter(function (p) { return p.kind === "Subscription" && p.attempts.some(function (a) { return a.status === "Failed"; }); });
+        var recovered = everFailed.filter(function (p) { return B.paymentStatus(p) === "Paid"; });
+        var recovery = everFailed.length ? Math.round((recovered.length / everFailed.length) * 100) : 0;
+
+        var dunning = customers.map(function (c) { return { c: c, s: B.getDunningState(c, policies, pauses) }; }).filter(function (x) { return x.s; });
+        var overdue = dunning.filter(function (x) { return x.s.daysPastDue > 0; });
+        var newest = payments.reduce(function (m, p) { return !m || B.lastAttemptAt(p) > m ? B.lastAttemptAt(p) : m; }, undefined);
+        var uncoveredModels = Object.keys(K.BILLING_MODEL_LABEL).filter(function (m) {
+          return !policies.some(function (p) { return p.status === "Live" && p.billingModels.includes(m); }) && customers.some(function (c) { return c.status === "Active" && B.billingModelOf(c) === m; });
+        });
+
+        // Weekly collected (single series, one hue).
+        var weeks = Math.min(13, Math.ceil(days / 7));
+        var weekly = Array.from({ length: weeks }, function (_, i) {
+          var from = (weeks - i) * 7, to = (weeks - i - 1) * 7;
+          var amount = sum(payments.filter(function (p) { return B.paymentStatus(p) === "Paid" && ageDays(B.lastAttemptAt(p)) < from && ageDays(B.lastAttemptAt(p)) >= to; }));
+          return { label: to === 0 ? "This wk" : to / 7 + "w ago", amount: amount };
+        });
+        var weekMax = Math.max.apply(null, [1].concat(weekly.map(function (w) { return w.amount; })));
+
+        var tiles = [
+          { label: "Collected", value: fmt.formatMoney(sum(by("Paid"))), sub: by("Paid").length + " payments", icon: "CheckCircle2", tone: "text-[var(--success)] bg-[rgba(31,157,115,.1)]", href: "/crm/billing/payments?status=Paid" },
+          { label: "Failed", value: fmt.formatMoney(sum(by("Failed"))), sub: by("Failed").length + " orders still unpaid", icon: "XCircle", tone: "text-[var(--destructive)] bg-[rgba(239,68,68,.1)]", href: "/crm/billing/payments?status=Failed" },
+          { label: "Pending", value: fmt.formatMoney(sum(by("Pending"))), sub: by("Pending").length + " awaiting confirmation", icon: "Clock", tone: "text-[var(--warning)] bg-[rgba(245,158,11,.12)]", href: "/crm/billing/payments?status=Pending" },
+          { label: "Overdue now", value: String(overdue.length), sub: fmt.formatMoney(overdue.reduce(function (t, x) { return t + C.monthlyValue(x.c, bundles, plans); }, 0)) + "/mo at risk", icon: "AlertCircle", tone: "text-[var(--destructive)] bg-[rgba(239,68,68,.1)]", href: "/crm/billing/collections" },
+          { label: "Recovery rate", value: recovery + "%", sub: recovered.length + " of " + everFailed.length + " failed orders later paid", icon: "RotateCcw", tone: "text-[var(--info)] bg-[rgba(59,130,246,.1)]", href: "/crm/billing/payments?status=Paid" },
+        ];
+
+        var recentFailed = payments.filter(function (p) { return B.paymentStatus(p) === "Failed"; }).slice(0, 5);
+        var byCicod = new Map(customers.map(function (c) { return [c.cicod, c]; }));
+
+        var out = ui.pageHeader("Billing overview", "How collections are going. Every number opens the payments or customers behind it.",
+          ui.select({ ariaLabel: "Period", value: state.period, options: PERIODS.map(function (p) { return p.label; }), cls: "w-[170px] h-10", attrs: "data-period" }));
+
+        var alerts = "";
+        if (newest && ageDays(newest) > STALE_AFTER_DAYS) {
+          alerts += ui.alert({ tone: "warning", title: CRM.esc("No payments received for " + ageDays(newest) + " days"),
+            body: CRM.esc("The last payment arrived " + fmt.formatRelative(newest.slice(0, 10)) + ". Check the payment gateway connection before trusting these numbers.") });
+        }
+        if (uncoveredModels.length > 0) {
+          alerts += ui.alert({ tone: "warning", title: CRM.esc(uncoveredModels.map(function (m) { return K.BILLING_MODEL_LABEL[m]; }).join(", ") + " customers aren't chased"),
+            actions: '<a href="' + CRM.href("/crm/billing/dunning") + '">' + ui.button("Fix coverage", { size: "sm" }) + "</a>",
+            body: "No live dunning policy covers this billing model, so late payers never get a reminder." });
+        }
+        out += '<div class="flex flex-col gap-4 mb-6">' + alerts + "</div>";
+
+        out += html`<div class="grid grid-cols-5 gap-4 mb-6">${tiles.map(function (t) {
+          return html`<a href="${CRM.href(t.href)}" class="group bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-5 flex flex-col gap-3 hover:border-[var(--primary)] transition-colors">
+            <div class="flex items-center justify-between">
+              <span class="${cn("w-9 h-9 rounded-full flex items-center justify-center", t.tone)}">${CRM.raw(CRM.icon(t.icon, "w-4 h-4"))}</span>
+              ${CRM.raw(CRM.icon("ArrowRight", "w-4 h-4 text-[var(--muted-foreground)] group-hover:text-[var(--primary)] transition-colors"))}
+            </div>
+            <div class="min-w-0">
+              <div class="text-[0.75rem] font-bold text-[var(--muted-foreground)] uppercase tracking-wider">${t.label}</div>
+              <div class="font-heading font-extrabold text-[1.45rem] leading-tight mt-1 truncate">${t.value}</div>
+              <div class="text-[0.78rem] text-[var(--muted-foreground)]">${t.sub}</div>
+            </div>
+          </a>`;
+        })}</div>`;
+
+        // Single series: one hue, value on hover, labels in text ink
+        var chart = html`<div class="h-[200px] flex items-end gap-2" role="img" aria-label="Collected per week bar chart">${weekly.map(function (w) {
+          return html`<div class="flex-1 min-w-0 flex flex-col items-center gap-2 h-full justify-end group" title="${w.label + ": " + fmt.formatMoney(w.amount)}">
+            <span class="text-[0.68rem] font-mono text-[var(--foreground)] opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">${w.amount ? "₦" + Math.round(w.amount / 1000) + "k" : ""}</span>
+            <div class="w-full max-w-[36px] rounded-t-[4px] bg-[var(--primary)] group-hover:opacity-80 transition-opacity" style="height:${Math.max(w.amount ? 3 : 0, (w.amount / weekMax) * 150)}px"></div>
+            <span class="text-[0.62rem] text-[var(--muted-foreground)] whitespace-nowrap overflow-hidden text-ellipsis max-w-full">${w.label}</span>
+          </div>`;
+        })}</div>`;
+        var stageCount = function (id) { return dunning.filter(function (x) { return x.s.stage === id; }).length; };
+        var bars = ui.barList(B.STAGES.map(function (st) {
+          var n = stageCount(st.id);
+          return { key: st.id, label: st.label, value: n, display: String(n), href: "/crm/billing/collections?stage=" + st.id };
+        }), Math.max.apply(null, [1].concat(B.STAGES.map(function (st) { return stageCount(st.id); }))), "customers");
+
+        out += html`<div class="grid grid-cols-2 gap-6 mb-6">
+          ${panel("Collected per week", fmt.formatMoney(weekly.reduce(function (t, w) { return t + w.amount; }, 0)) + " in the last " + weeks + " weeks", "", String(chart))}
+          ${panel("Customers in the dunning cycle", dunning.length + " customers · click a stage to open Collections", "", bars)}
+        </div>`;
+
+        var failedBody = recentFailed.length === 0 ? '<p class="m-0 text-[0.88rem] text-[var(--muted-foreground)]">No failed payments.</p>' :
+          html`<ul class="divide-y divide-[var(--border)] -my-2">${recentFailed.map(function (p) {
+            var c = byCicod.get(p.cicod);
+            var last = p.attempts[p.attempts.length - 1];
+            return html`<li><a href="${CRM.href("/crm/customer-mgt/customers/" + p.cicod + "?tab=billing")}" class="flex items-center justify-between gap-4 py-3 hover:text-[var(--primary)]">
+              <div class="min-w-0">
+                <div class="font-semibold truncate">${c && c.company}</div>
+                <div class="text-[0.8rem] text-[var(--muted-foreground)]">${last.reason} · ${p.attempts.length} attempt${p.attempts.length === 1 ? "" : "s"} · ${formatDateTime(last.at)}</div>
+              </div>
+              <div class="flex items-center gap-4 shrink-0">
+                <span class="font-mono">${fmt.formatMoney(p.amount)}</span>
+                ${CRM.raw(ui.statusBadge("Failed"))}
+              </div>
+            </a></li>`;
+          })}</ul>`;
+        out += panel("Latest failed payments", "", html`<a href="${CRM.href("/crm/billing/payments?status=Failed")}" class="text-[0.85rem] font-semibold text-[var(--primary)]">View all</a>`, String(failedBody));
+
+        CRM.render(root, out);
+      }
+
+      root.addEventListener("crm:select", function (e) {
+        if (!e.target.closest("[data-period]")) return;
+        state.period = e.detail.value;
+        render();
+      });
+
+      CRM.watch([B.paymentsStore, C.customersStore, B.policiesStore, B.pausesStore, K.plansStore, K.bundlesStore], render);
+    });
+  </script>
+</body>
+</html>

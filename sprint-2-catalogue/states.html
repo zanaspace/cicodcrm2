@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>States · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/cicod-app-tokens.css" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/settings-shared.js"></script>
+</head>
+<!-- Legacy flow restored: /crm/states, its own flat Settings > Business Setup page - "a separate page
+     from the countries they belong to" (gap analysis). A flat list of every region across every
+     country (a Country column instead of a per-country drill-down). Optional ?country=<code> (from
+     Countries' "Manage states" action) filters the list. Counties live on their own page. -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/settings/states">
+  <div id="page" class="max-w-[1200px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var ui = CRM.ui, cn = CRM.cn, T = ui.T, esc = CRM.esc;
+      var S = CRM.settingsShared;
+      var ST = CRM.lib("mock/settings"), C = CRM.lib("mock/customers");
+      var toast = CRM.toast;
+
+      var state = { query: "", countryFilter: CRM.query().get("country") || "", add: { code: "", name: { v: "", err: "" } } };
+
+      function flatRegions() {
+        var out = [];
+        ST.countriesStore.get().forEach(function (c) { c.regions.forEach(function (r) { out.push({ country: c, region: r }); }); });
+        return out;
+      }
+      function regionNameError(code, v) {
+        var c = ST.countriesStore.get().filter(function (x) { return x.code === code; })[0];
+        if (!v) return "Enter a name";
+        if (!c) return "Choose a country first";
+        return c.regions.some(function (r) { return ST.sameName(r.name, v); }) ? c.name + " already has this " + c.regionLabel.toLowerCase() : "";
+      }
+
+      function pending(p) {
+        ui.confirm({ tone: p.danger ? "danger" : "primary", icon: "PowerOff", title: p.title, description: esc(p.description), impact: p.impact, confirmLabel: p.label || "Confirm" })
+          .then(function (r) { if (r) p.run(); });
+      }
+
+      var rowActions = {};
+      function render() {
+        var countries = ST.countriesStore.get(), customers = C.customersStore.get();
+        var filterCountry = countries.filter(function (c) { return c.code === state.countryFilter; })[0];
+        var q = state.query.trim().toLowerCase();
+        var list = flatRegions().filter(function (x) {
+          if (filterCountry && x.country.code !== filterCountry.code) return false;
+          return !q || x.region.name.toLowerCase().indexOf(q) >= 0 || x.country.name.toLowerCase().indexOf(q) >= 0;
+        }).sort(function (a, b) { return a.country.name.localeCompare(b.country.name) || a.region.name.localeCompare(b.region.name); });
+        rowActions = {};
+
+        var rows = list.length === 0
+          ? '<tr class="' + cn(T.tr, "hover:bg-transparent") + '"><td colspan="6" class="' + cn(T.td, "py-16 text-center text-[0.88rem] text-[var(--muted-foreground)]") + '">No states found.</td></tr>'
+          : list.map(function (x) {
+              var c = x.country, r = x.region;
+              var key = c.code + ":" + r.id;
+              var n = ST.customersInRegion(customers, c.name, r.name);
+              var toggle = function () {
+                if (r.active && n > 0) {
+                  pending({ title: "Turn off " + r.name + "?", description: "It disappears from the " + c.regionLabel.toLowerCase() + " picker for " + c.name + ".", impact: [n + " customer" + (n === 1 ? " keeps" : "s keep") + " it on their address"], label: "Turn off", danger: true, run: function () { ST.setRegionActive(c.code, r.id, false); toast.success(r.name + " turned off"); } });
+                } else { ST.setRegionActive(c.code, r.id, !r.active); toast.success(r.name + " turned " + (r.active ? "off" : "on")); }
+              };
+              rowActions[key] = [
+                { label: "Manage " + S.plural(c.areaLabel.toLowerCase()), icon: "ArrowRight", onSelect: function () { CRM.go("/crm/settings/counties?country=" + c.code + "&region=" + r.id); } },
+                { label: r.active ? "Turn off" : "Turn on", icon: r.active ? "PowerOff" : "Power", danger: r.active, onSelect: toggle },
+              ];
+              return '<tr class="' + T.tr + '">' +
+                ui.td('<a href="' + CRM.href("/crm/settings/states?country=" + c.code) + '" class="text-[var(--primary)] hover:underline">' + esc(c.name) + "</a>") +
+                ui.td('<span class="' + cn("font-semibold", !r.active && "text-[var(--muted-foreground)]") + '">' + esc(r.name) + "</span>" + '<span class="block text-[0.76rem] text-[var(--muted-foreground)]">' + esc(c.regionLabel) + "</span>") +
+                ui.td('<a href="' + CRM.href("/crm/settings/counties?country=" + c.code + "&region=" + r.id) + '" class="text-[var(--primary)] hover:underline">' + (r.areas.length || "None yet") + "</a>", "text-[0.88rem]") +
+                ui.td(String(n), "text-[0.88rem]") +
+                ui.td(ui.statusBadge(r.active ? "Active" : "Draft", r.active ? "On" : "Off")) +
+                ui.actionsTd(ui.rowActionsTrigger('data-ra="' + esc(key) + '"', "Actions for " + r.name)) + "</tr>";
+            }).join("");
+
+        var out = ui.pageHeader("States", esc("Every state/region across every country CICOD operates in, in one flat list.")) +
+          (filterCountry ? ui.alert({ tone: "info", cls: "mb-5", title: "Filtered to " + esc(filterCountry.name),
+            actions: '<a href="' + CRM.href("/crm/settings/states") + '">' + ui.button("Clear filter", { size: "sm", variant: "outline" }) + "</a>" }) : "") +
+          '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm flex flex-col">' +
+          '<div class="p-4 border-b border-[var(--border)]">' + S.searchBox({ id: "st-search", label: "Find a state or country", value: state.query, placeholder: "e.g. Lagos", width: "w-[320px]" }) + "</div>" +
+          '<div class="w-full overflow-x-auto"><div class="' + T.wrap + '"><table class="' + cn(T.table, "min-w-full border-none shadow-none rounded-none") + '">' +
+          '<thead class="' + T.thead + '"><tr class="' + cn(T.tr, "hover:bg-transparent") + '">' + ui.th("Country") + ui.th("State") + ui.th("Counties") + ui.th("Customers") + ui.th("Status") + ui.actionsTh() + "</tr></thead>" +
+          '<tbody class="' + T.tbody + '">' + rows + "</tbody></table></div></div>" +
+          '<div class="p-4 border-t border-[var(--border)] bg-[var(--background)] rounded-b-xl max-w-lg flex flex-col gap-2">' +
+          '<span class="text-[0.82rem] font-bold">Add a state</span>' +
+          '<div class="grid grid-cols-[1fr_1fr_auto] gap-2 items-start">' +
+          ui.select({ ariaLabel: "Country", placeholder: "Choose a country", value: (countries.filter(function (c) { return c.code === state.add.code; })[0] || {}).name || "", options: countries.map(function (c) { return c.name; }), attrs: "data-add-country" }) +
+          '<input aria-label="New state" id="st-add" value="' + esc(state.add.name.v) + '" placeholder="State name" class="h-10 px-3 rounded-md border-[1.5px] border-[var(--input)] bg-[var(--background)] text-[0.9rem] focus:outline-none focus:border-[var(--ring)]" />' +
+          ui.button(" Add", { variant: "outline", icon: "Plus", iconCls: "w-4 h-4 mr-1", disabled: !state.add.code || !state.add.name.v.trim(), attrs: "data-add-btn" }) + "</div>" +
+          (state.add.name.err ? '<span class="text-[0.78rem] text-[var(--destructive)]">' + esc(state.add.name.err) + "</span>" : "") +
+          "</div></div>";
+        CRM.render(root, out);
+      }
+
+      function submitAdd() {
+        var e = regionNameError(state.add.code, state.add.name.v.trim());
+        if (e) { state.add.name.err = e; render(); return; }
+        var v = state.add.name.v.trim();
+        state.add.name = { v: "", err: "" };
+        ST.addRegion(state.add.code, v);
+        toast.success(v + " added");
+        render();
+      }
+
+      root.addEventListener("input", function (e) {
+        if (e.target.id === "st-search") { state.query = e.target.value; render(); }
+        else if (e.target.id === "st-add") { state.add.name.v = e.target.value; state.add.name.err = ""; render(); }
+      });
+      root.addEventListener("keydown", function (e) {
+        if (e.target.id === "st-add" && e.key === "Enter") { e.preventDefault(); submitAdd(); }
+      });
+      root.addEventListener("crm:select", function (e) {
+        if (!e.target.closest("[data-add-country]")) return;
+        var c = ST.countriesStore.get().filter(function (x) { return x.name === e.detail.value; })[0];
+        state.add.code = c ? c.code : "";
+        render();
+      });
+      root.addEventListener("click", function (e) {
+        var t;
+        if (e.target.closest("[data-add-btn]")) { submitAdd(); return; }
+        if ((t = e.target.closest("[data-ra]"))) { ui.rowActions(t, rowActions[t.getAttribute("data-ra")] || []); return; }
+        if (e.target.closest("[data-stop]")) return;
+      });
+
+      CRM.watch([ST.countriesStore, C.customersStore], render);
+    });
+  </script>
+</body>
+</html>

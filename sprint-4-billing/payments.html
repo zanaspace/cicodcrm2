@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Payments · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/billing-actions.js"></script>
+</head>
+<!-- Next.js: src/app/crm/billing/payments/page.tsx -> src/app/crm/billing/components/PaymentsView.tsx  (route "/crm/billing/payments") -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/billing/payments">
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, ui = CRM.ui, fmt = CRM.fmt, cn = CRM.cn, T = ui.T;
+      var B = CRM.lib("mock/billing"), C = CRM.lib("mock/customers"), K = CRM.lib("mock/catalogue");
+      var formatDateTime = CRM.billingActions.formatDateTime;
+
+      var ANY = "All";
+      var STATUSES = ["Paid", "Failed", "Pending", "Refunded"];
+      var RANGES = [
+        { label: "Last 7 days", days: 7 },
+        { label: "Last 30 days", days: 30 },
+        { label: "Last 90 days", days: 90 },
+        { label: "Last 12 months", days: 365 },
+        { label: "All time", days: Infinity },
+      ];
+      var METHODS = [ANY, "Card", "Bank transfer", "Cash", "Cheque", "POS"];
+
+      var state = { query: CRM.query().get("q") || "", pageSize: 25, openOrder: null };
+      var drawer = null;
+      var debounce = null;
+
+      function params() {
+        var q = CRM.query();
+        return {
+          status: q.get("status") || null,
+          group: q.get("group") || ANY,
+          range: q.get("range") || "Last 90 days",
+          method: q.get("method") || ANY,
+          page: Number(q.get("page") || 1),
+          q: q.get("q") || "",
+        };
+      }
+      function setParams(patch) {
+        var out = {};
+        Object.keys(patch).forEach(function (k) {
+          var v = patch[k];
+          out[k] = v === null || v === "" || v === ANY || (k === "range" && v === "Last 90 days") || (k === "page" && v === "1") ? null : v;
+        });
+        if (!("page" in patch)) out.page = null;
+        CRM.setParams(out);
+        render();
+      }
+
+      function filterSelect(label, value, options, key, width) {
+        return '<div class="flex flex-col gap-1.5"><span class="text-[0.85rem] font-bold">' + CRM.esc(label) + "</span>" +
+          ui.select({ ariaLabel: label, value: value, options: options, cls: width + " h-[2.8rem]", attrs: 'data-filter="' + key + '"' }) + "</div>";
+      }
+
+      function groupOfFactory(byCicod, bundles, plans) {
+        return function (p) {
+          var c = byCicod.get(p.cicod);
+          return c ? C.subscriptionLabel(c.subscription, bundles, plans) : { group: "—", name: "—" };
+        };
+      }
+
+      var view = {};
+      function render() {
+        var P = params();
+        var payments = B.paymentsStore.get(), customers = C.useCustomers(), plans = K.usePlans(), bundles = K.useBundles();
+        var status = P.status, group = P.group, range = P.range, method = P.method, page = P.page, pageSize = state.pageSize, query = state.query;
+
+        var byCicod = new Map(customers.map(function (c) { return [c.cicod, c]; }));
+        var groupOf = groupOfFactory(byCicod, bundles, plans);
+        var groupOptions = [ANY].concat(Array.from(new Set(customers.map(function (c) { return C.subscriptionLabel(c.subscription, bundles, plans).group; }))));
+
+        // Everything except the status chip, so the chips can show counts for the current view.
+        var q = query.trim().toLowerCase();
+        var rg = RANGES.find(function (r) { return r.label === range; });
+        var days = rg ? rg.days : 90;
+        var base = payments.filter(function (p) {
+          var c = byCicod.get(p.cicod);
+          if (q && [c && c.company, c && c.cicod, p.orderId, p.invoiceNo, p.reference].map(function (x) { return x == null ? "" : x; }).join(" ").toLowerCase().indexOf(q) < 0) return false;
+          if (group !== ANY && groupOf(p).group !== group) return false;
+          if (method !== ANY && p.method !== method) return false;
+          if (isFinite(days) && -fmt.daysUntil(B.lastAttemptAt(p).slice(0, 10)) > days) return false;
+          return true;
+        });
+
+        var counts = {}, sums = {};
+        STATUSES.forEach(function (s) {
+          var list = base.filter(function (p) { return B.paymentStatus(p) === s; });
+          counts[s] = list.length;
+          sums[s] = list.reduce(function (t, p) { return t + p.amount; }, 0);
+        });
+        var rows = status ? base.filter(function (p) { return B.paymentStatus(p) === status; }) : base;
+        var pageRows = rows.slice((page - 1) * pageSize, page * pageSize);
+        var hasFilters = !!query || group !== ANY || method !== ANY || range !== "Last 90 days";
+        view = { rows: rows, status: status, range: range, byCicod: byCicod, groupOf: groupOf };
+
+        var out = ui.pageHeader("Payments", "Every subscription payment, one row per order. Retries are grouped under the order.",
+          ui.button("Export", { variant: "outline", icon: "Download", attrs: "data-export" }));
+
+        // Totals for the current filters: they always add up to what the table shows
+        var tiles = [
+          { s: "Paid", label: "Collected", icon: "CheckCircle2", tone: "text-[var(--success)] bg-[rgba(31,157,115,.1)]" },
+          { s: "Failed", label: "Failed", icon: "XCircle", tone: "text-[var(--destructive)] bg-[rgba(239,68,68,.1)]" },
+          { s: "Pending", label: "Pending", icon: "Clock", tone: "text-[var(--warning)] bg-[rgba(245,158,11,.12)]" },
+          { s: "Refunded", label: "Refunded", icon: "Undo2", tone: "text-[var(--muted-foreground)] bg-[var(--muted)]" },
+        ];
+        out += html`<div class="grid grid-cols-4 gap-4 mb-6">${tiles.map(function (t) {
+          return html`<button data-tile="${t.s}" aria-pressed="${status === t.s}"
+            class="${cn("text-left bg-[var(--card)] border rounded-xl shadow-sm p-5 flex items-center gap-4 transition-colors hover:border-[var(--primary)]", status === t.s ? "border-[var(--primary)]" : "border-[var(--border)]")}">
+            <span class="${cn("w-10 h-10 rounded-full flex items-center justify-center shrink-0", t.tone)}">${CRM.raw(CRM.icon(t.icon, "w-5 h-5"))}</span>
+            <span class="min-w-0">
+              <span class="block text-[0.75rem] font-bold text-[var(--muted-foreground)] uppercase tracking-wider">${t.label}</span>
+              <span class="block font-heading font-extrabold text-[1.35rem] text-[var(--foreground)]">${fmt.formatMoney(Math.abs(sums[t.s]))}</span>
+              <span class="block text-[0.8rem] text-[var(--muted-foreground)]">${counts[t.s]} order${counts[t.s] === 1 ? "" : "s"}</span>
+            </span>
+          </button>`;
+        })}</div>`;
+
+        var heads = ["Customer", "Order / Invoice", "Bundle / Plan", "Amount", "Status", "Last attempt"];
+        var bodyRows;
+        if (pageRows.length === 0) {
+          bodyRows = '<tr class="' + cn(T.tr, "hover:bg-transparent") + '">' + ui.td(
+            '<div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center mb-3 mx-auto">' + CRM.icon("Receipt", "w-5 h-5 text-[var(--primary)]") + "</div>" +
+            '<p class="font-semibold m-0">No payments match these filters</p><p class="text-[0.85rem] text-[var(--muted-foreground)] m-0 mt-1">Try a longer date range.</p>', "py-16 text-center", 'colspan="7"') + "</tr>";
+        } else {
+          bodyRows = pageRows.map(function (p) {
+            var c = byCicod.get(p.cicod);
+            var st = B.paymentStatus(p);
+            var sub = groupOf(p);
+            var tries = p.attempts.length;
+            return '<tr data-order="' + CRM.esc(p.orderId) + '" class="' + cn(T.tr, "cursor-pointer group") + '">' +
+              ui.td(html`<div class="font-semibold group-hover:text-[var(--primary)] transition-colors">${c ? c.company : "Unknown"}</div><div class="text-[0.8rem] text-[var(--muted-foreground)] font-mono">#${p.cicod}</div>`, "whitespace-nowrap") +
+              ui.td(html`<div class="font-mono text-[0.85rem]">${p.orderId}</div><div class="text-[0.8rem] text-[var(--muted-foreground)] font-mono">${p.invoiceNo}</div>`, "whitespace-nowrap") +
+              ui.td(html`<div class="font-medium">${sub.name}</div><div class="text-[0.8rem] text-[var(--muted-foreground)]">${sub.group} · ${p.method}${p.recordedBy ? " (recorded)" : ""}</div>`, "whitespace-nowrap") +
+              ui.td(CRM.esc(fmt.formatMoney(p.amount)), "text-right font-mono whitespace-nowrap") +
+              ui.td(ui.statusBadge(st) + (tries > 1 ? '<div class="text-[0.75rem] text-[var(--muted-foreground)] mt-1">' + tries + " attempts</div>" : ""), "whitespace-nowrap") +
+              ui.td(CRM.esc(formatDateTime(B.lastAttemptAt(p))), "whitespace-nowrap text-[0.85rem] text-[var(--muted-foreground)]") +
+              ui.actionsTd(ui.rowActionsTrigger('data-row-actions="' + CRM.esc(p.orderId) + '"', "Actions for order " + p.orderId)) +
+              "</tr>";
+          }).join("");
+        }
+
+        out += '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm flex flex-col">' +
+          '<div class="p-6 flex items-end gap-4 flex-wrap border-b border-[var(--border)]">' +
+          '<div class="flex flex-col gap-1.5"><label for="pay-search" class="text-[0.85rem] font-bold">Global Search</label><div class="relative w-[280px]">' +
+          CRM.icon("Search", "absolute left-3 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-[var(--muted-foreground)]") +
+          '<input id="pay-search" type="search" value="' + CRM.esc(query) + '" placeholder="Customer, order ID, invoice, reference" class="w-full h-[2.8rem] pl-10 pr-4 rounded-[8px] border-[1.5px] border-[var(--input)] bg-[var(--card)] text-[0.95rem] focus:outline-none focus:border-[var(--ring)]" /></div></div>' +
+          filterSelect("Status", status || ANY, [ANY].concat(STATUSES), "status", "w-[150px]") +
+          filterSelect("Bundle group / Product", group, groupOptions, "group", "w-[220px]") +
+          filterSelect("Date", range, RANGES.map(function (r) { return r.label; }), "range", "w-[170px]") +
+          filterSelect("Method", method, METHODS, "method", "w-[150px]") +
+          (hasFilters || status ? '<button data-clear class="h-[2.8rem] px-2 text-[0.85rem] font-semibold text-[var(--primary)] flex items-center gap-1">' + CRM.icon("X", "w-4 h-4") + " Clear filters</button>" : "") +
+          "</div>" +
+          '<div class="w-full overflow-x-auto"><div class="' + T.wrap + '"><table class="' + cn(T.table, "min-w-full border-none shadow-none rounded-none") + '">' +
+          '<thead class="' + T.thead + '"><tr class="' + cn(T.tr, "hover:bg-transparent") + '">' +
+          heads.map(function (h) { return ui.th(h, cn("whitespace-nowrap", h === "Amount" && "text-right")); }).join("") + ui.actionsTh() + "</tr></thead>" +
+          '<tbody class="' + T.tbody + '">' + bodyRows + "</tbody></table></div></div>" +
+          ui.pagination({ page: page, pageSize: pageSize, total: rows.length, pageSizes: [25, 50, 100] }) +
+          "</div>";
+
+        CRM.render(root, out);
+        paintDrawer();
+      }
+
+      function fact(label, valueHtml, wide) {
+        return '<div class="' + cn("flex flex-col gap-1 min-w-0", wide && "col-span-2") + '"><dt class="text-[0.75rem] font-bold text-[var(--muted-foreground)] uppercase tracking-wider">' + CRM.esc(label) + '</dt><dd class="m-0 font-medium truncate">' + valueHtml + "</dd></div>";
+      }
+
+      function paintDrawer() {
+        var p = state.openOrder && B.paymentsStore.get().find(function (x) { return x.orderId === state.openOrder; });
+        if (!p) { if (drawer) { var d0 = drawer; drawer = null; d0.close(); } return; }
+        var c = view.byCicod.get(p.cicod), sub = view.groupOf(p);
+        var st = B.paymentStatus(p);
+        var overLicence = p.users > p.licences;
+        var title = fmt.formatMoney(p.amount) + " · " + (c ? c.company : p.cicod);
+        var subtitle = '<span class="flex items-center gap-2">' + ui.statusBadge(st) + ' Order <span class="font-mono">' + CRM.esc(p.orderId) + "</span></span>";
+        var footer = (st === "Failed" && c ? ui.button("Send payment link", { variant: "outline", icon: "Send", attrs: "data-pay-link" }) : "") +
+          (st === "Paid" ? ui.button("Receipt", { variant: "outline", icon: "Download", attrs: "data-receipt" }) : "") +
+          '<a href="' + CRM.href("/crm/customer-mgt/customers/" + p.cicod + "?tab=billing") + '">' + ui.button("Open customer") + "</a>";
+        var attempts = p.attempts.slice().reverse();
+        var body = '<dl class="grid grid-cols-2 gap-x-6 gap-y-5 m-0 text-[0.9rem]">' +
+          fact("Invoice", '<span class="font-mono">' + CRM.esc(p.invoiceNo) + "</span>") +
+          fact("Type", CRM.esc(p.kind)) +
+          fact("Bundle / Plan", CRM.esc(sub.group + " · " + sub.name), true) +
+          fact("Billing", p.period === "ANNUALLY" ? "Annual" : "Monthly") +
+          fact("Method", CRM.esc(p.method + (p.recordedBy ? " · recorded by " + p.recordedBy : ""))) +
+          fact("Users / licences", '<span class="' + (overLicence ? "text-[var(--warning)] font-semibold" : "") + '">' + p.users + " of " + p.licences + "</span>") +
+          (p.reference ? fact("Reference", '<span class="font-mono">' + CRM.esc(p.reference) + "</span>") : "") +
+          "</dl>" +
+          (overLicence ? '<p class="mt-4 mb-0 flex items-start gap-2 text-[0.85rem] text-[var(--warning)]">' + CRM.icon("AlertTriangle", "w-4 h-4 shrink-0 mt-0.5") + " More users than licences on this invoice. Check the bundle limits.</p>" : "") +
+          '<h3 class="mt-8 mb-4 text-[0.95rem] font-heading font-bold">Attempts</h3><ol class="flex flex-col">' +
+          attempts.map(function (a, i) {
+            return '<li class="flex gap-4"><div class="flex flex-col items-center"><span class="' + cn("w-8 h-8 rounded-full flex items-center justify-center shrink-0",
+              a.status === "Paid" ? "bg-[rgba(31,157,115,.12)] text-[var(--success)]" : a.status === "Failed" ? "bg-[rgba(239,68,68,.12)] text-[var(--destructive)]" : "bg-[rgba(245,158,11,.12)] text-[var(--warning)]") + '">' +
+              CRM.icon(a.status === "Paid" ? "CheckCircle2" : a.status === "Failed" ? "XCircle" : "Clock", "w-4 h-4") + "</span>" +
+              (i < attempts.length - 1 ? '<span class="w-px flex-1 bg-[var(--border)] my-1"></span>' : "") + "</div>" +
+              '<div class="pb-5 flex-1 min-w-0"><div class="flex items-baseline justify-between gap-4"><span class="font-semibold">' + CRM.esc(a.status + (a.reason ? " · " + a.reason : "")) + "</span>" +
+              '<span class="text-[0.75rem] text-[var(--muted-foreground)] whitespace-nowrap">' + CRM.esc(formatDateTime(a.at)) + "</span></div>" +
+              '<span class="text-[0.78rem] text-[var(--muted-foreground)] font-mono">' + CRM.esc(a.gatewayRef) + "</span></div></li>";
+          }).join("") + "</ol>";
+
+        if (!drawer) {
+          drawer = ui.drawer({ title: title, subtitle: subtitle, body: body, footer: footer, onClose: function () { if (drawer) { drawer = null; state.openOrder = null; } } });
+          drawer.footer.addEventListener("click", function (e) {
+            var pp = B.paymentsStore.get().find(function (x) { return x.orderId === state.openOrder; });
+            if (!pp) return;
+            var cc = C.useCustomers().find(function (x) { return x.cicod === pp.cicod; });
+            if (e.target.closest("[data-pay-link]") && cc) {
+              C.logActivity(cc.cicod, { kind: "invoice", title: "Payment link sent", body: "Link for " + fmt.formatMoney(pp.amount) + " (order " + pp.orderId + ") sent to " + ((cc.contacts[0] && cc.contacts[0].email) || cc.email) + "." });
+              CRM.toast.success("Payment link sent");
+            } else if (e.target.closest("[data-receipt]")) CRM.toast.success("Receipt downloaded");
+          });
+        } else {
+          drawer.setTitle(title); drawer.setSubtitle(subtitle); drawer.setBody(body); drawer.setFooter(footer);
+        }
+      }
+
+      function openOrder(id) { state.openOrder = id; paintDrawer(); }
+
+      root.addEventListener("input", function (e) {
+        if (e.target.id !== "pay-search") return;
+        state.query = e.target.value;
+        render();
+        clearTimeout(debounce);
+        debounce = setTimeout(function () { if (state.query !== (CRM.query().get("q") || "")) setParams({ q: state.query }); }, 300);
+      });
+      root.addEventListener("crm:select", function (e) {
+        var f = e.target.closest("[data-filter]");
+        if (f) { var patch = {}; patch[f.getAttribute("data-filter")] = e.detail.value; setParams(patch); return; }
+        if (e.target.closest("[data-page-size]")) { state.pageSize = Number(e.detail.value); setParams({ page: null }); }
+      });
+      root.addEventListener("click", function (e) {
+        var t;
+        if ((t = e.target.closest("[data-row-actions]"))) {
+          var id = t.getAttribute("data-row-actions");
+          var p = B.paymentsStore.get().find(function (x) { return x.orderId === id; });
+          ui.rowActions(t, [
+            { label: "View details", icon: "Eye", onSelect: function () { openOrder(id); } },
+            { label: "Open customer", icon: "Receipt", onSelect: function () { CRM.go("/crm/customer-mgt/customers/" + p.cicod + "?tab=billing"); } },
+            { label: "Copy order ID", icon: "Copy", onSelect: function () { try { navigator.clipboard && navigator.clipboard.writeText(id); } catch (er) {} CRM.toast.success("Copied " + id); } },
+          ]);
+          return;
+        }
+        if (e.crmStop) return;
+        if ((t = e.target.closest("tr[data-order]"))) { openOrder(t.getAttribute("data-order")); return; }
+        if ((t = e.target.closest("[data-tile]"))) { var s = t.getAttribute("data-tile"); setParams({ status: params().status === s ? null : s }); return; }
+        if ((t = e.target.closest("[data-page-go]"))) { setParams({ page: t.getAttribute("data-page-go") }); return; }
+        if (e.target.closest("[data-clear]")) { state.query = ""; clearTimeout(debounce); setParams({ q: null, status: null, group: null, method: null, range: null }); return; }
+        if (e.target.closest("[data-export]")) {
+          CRM.toast.success("Exported " + view.rows.length + " orders (" + (view.status || "all statuses") + ", " + view.range.toLowerCase() + ")");
+        }
+      });
+
+      CRM.watch([B.paymentsStore, C.customersStore, K.plansStore, K.bundlesStore], render);
+    });
+  </script>
+</body>
+</html>

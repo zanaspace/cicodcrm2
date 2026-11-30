@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Merchant API keys · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/editor.js"></script>
+  <script src="../assets/js/shared/settings-shared.js"></script>
+</head>
+<!-- Next.js: src/app/crm/settings/api-keys/page.tsx -> src/app/crm/settings/components/ApiKeysView.tsx  (route "/crm/settings/api-keys"; ?generate=1 opens the generate dialog) -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/settings/api-keys">
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, raw = CRM.raw, esc = CRM.esc, ui = CRM.ui, cn = CRM.cn, T = CRM.ui.T;
+      var S = CRM.lib("mock/settings"), C = CRM.lib("mock/customers"), SH = CRM.settingsShared;
+      var inputClass = CRM.editor.inputClass;
+
+      var UNUSED_DAYS = 30;
+      var masked = function (k) { return S.KEY_PREFIX + "••••" + k.last4; };
+      var state = { tab: "Active", query: "" };
+      var genOpen = false;
+
+      function render() {
+        var keys = S.useApiKeys();
+        var q = state.query.trim().toLowerCase();
+        var base = keys.filter(function (k) { return !q || (k.company + " " + k.cicod + " " + k.label).toLowerCase().indexOf(q) >= 0; });
+        var rows = base.filter(function (k) { return k.status === state.tab; });
+        var unused = keys.filter(function (k) { return k.status === "Active" && !k.lastUsedAt && SH.daysSince(k.createdAt) >= UNUSED_DAYS; });
+
+        var out = ui.pageHeader("Merchant API keys", "Keys let a merchant's own systems connect to CICOD. A key is shown once, when it's generated.",
+          ui.button("Generate key", { icon: "KeyRound", attrs: 'data-action="generate"' }));
+
+        if (unused.length > 0) {
+          out += ui.alert({
+            tone: "warning", cls: "mb-6",
+            title: esc(unused.length + " active key" + (unused.length === 1 ? " has" : "s have") + " never been used"),
+            body: esc(unused.map(function (k) { return k.company + " (" + k.label + ")"; }).join(", ") + ": generated over " + UNUSED_DAYS + " days ago and never called. Revoke keys nobody needs."),
+          });
+        }
+
+        out += '<div class="mb-6">' + SH.tabs({ label: "Key status", tabs: [{ id: "Active", label: "Active" }, { id: "Revoked", label: "Revoked" }], value: state.tab,
+          counts: { Active: base.filter(function (k) { return k.status === "Active"; }).length, Revoked: base.filter(function (k) { return k.status === "Revoked"; }).length } }) + "</div>";
+
+        var heads = ["Customer", "Label", "Key", "Created", state.tab === "Active" ? "Last used" : "Revoked", "Status"];
+        var body = rows.length === 0
+          ? '<tr class="' + cn(T.tr, "hover:bg-transparent") + '"><td colspan="7" class="' + cn(T.td, "py-16 text-center") + '">' +
+            '<div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center mb-3 mx-auto">' + CRM.icon("Inbox", "w-5 h-5 text-[var(--primary)]") + "</div>" +
+            '<p class="font-semibold m-0">No ' + esc(state.tab.toLowerCase()) + " keys</p></td></tr>"
+          : rows.map(function (k) {
+            var unusedKey = !k.lastUsedAt && SH.daysSince(k.createdAt) >= UNUSED_DAYS;
+            var when = k.status === "Revoked"
+              ? html`${k.revokedAt ? SH.dateTime(k.revokedAt) : "—"}<span class="block text-[0.78rem] text-[var(--muted-foreground)] max-w-[220px] truncate" title="${k.revokeReason || ""}">${k.revokeReason} · by ${k.revokedBy}</span>`
+              : html`<span class="${cn(unusedKey && "text-[var(--warning)] font-semibold")}">${SH.ago(k.lastUsedAt, "Never used")}</span>`;
+            return '<tr class="' + T.tr + '">' +
+              ui.td(String(html`<a href="${CRM.href("/crm/customer-mgt/customers/" + k.cicod)}" class="font-semibold hover:text-[var(--primary)]">${k.company}</a><div class="text-[0.8rem] text-[var(--muted-foreground)]">#${k.cicod}</div>`), "whitespace-nowrap") +
+              ui.td(esc(k.label), "text-[0.88rem]") +
+              ui.td(esc(masked(k)), "font-mono text-[0.82rem] whitespace-nowrap") +
+              ui.td(String(html`${SH.dateTime(k.createdAt)}<span class="block text-[0.78rem] text-[var(--muted-foreground)]">by ${k.createdBy}</span>`), "whitespace-nowrap text-[0.85rem]") +
+              ui.td(String(when), "whitespace-nowrap text-[0.85rem]") +
+              ui.td(ui.statusBadge(k.status === "Active" ? "Active" : "Suspended", k.status)) +
+              ui.actionsTd(ui.rowActionsTrigger('data-key-actions="' + esc(k.id) + '"', "Actions for " + k.company + " key " + k.last4)) +
+              "</tr>";
+          }).join("");
+
+        out += html`<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm flex flex-col">
+          <div class="p-6 border-b border-[var(--border)]">${raw(SH.searchBox({ id: "key-search", value: state.query, placeholder: "Customer, CICOD number or label" }))}</div>
+          <div class="w-full overflow-x-auto">
+            <div class="${T.wrap}"><table class="${cn(T.table, "min-w-full border-none shadow-none rounded-none")}">
+              <thead class="${T.thead}"><tr class="${cn(T.tr, "hover:bg-transparent")}">${heads.map(function (h) { return raw(ui.th(esc(h), "whitespace-nowrap")); })}${raw(ui.actionsTh())}</tr></thead>
+              <tbody class="${T.tbody}">${raw(body)}</tbody>
+            </table></div>
+          </div>
+        </div>`;
+
+        CRM.render(root, out);
+      }
+
+      function confirmRevoke(k) {
+        ui.confirm({
+          tone: "danger", icon: "Ban",
+          title: "Revoke " + k.company + "'s \"" + k.label + "\" key?",
+          description: "Anything using this key stops working straight away.",
+          impact: ["Key " + masked(k), "This can't be undone. Generate a new key if they still need access."],
+          reasons: S.REVOKE_REASONS,
+          confirmLabel: "Revoke key",
+        }).then(function (r) {
+          if (!r) return;
+          S.revokeKey(k.id, (r && r.reason) || "Other", r && r.note);
+          CRM.toast.success("Key ending " + k.last4 + " revoked");
+        });
+      }
+
+      /** Two steps in one dialog: choose the customer and label, then show the key once. */
+      function openGenerate() {
+        if (genOpen) return;
+        genOpen = true;
+        var pick = "", label = "", secret = null, copied = false;
+        var optionFor = function (c) { return c.company + " (#" + c.cicod + ")"; };
+        var m = ui.modal({
+          title: "Generate a merchant API key", maxWidth: "max-w-xl", body: "", footer: "",
+          onClose: function () { genOpen = false; off(); CRM.setParams({ generate: null }); },
+        });
+        var derive = function () {
+          var customers = C.useCustomers(), keys = S.useApiKeys();
+          var customer = customers.find(function (c) { return optionFor(c) === pick; });
+          var existing = customer ? keys.filter(function (k) { return k.cicod === customer.cicod && k.status === "Active"; }) : [];
+          var blocked = customer && customer.status === "Suspended" ? customer.company + " is suspended. Reactivate the customer before giving them API access." : "";
+          return { customers: customers, customer: customer, existing: existing, blocked: blocked, ready: !!customer && !!label.trim() && !blocked };
+        };
+        var paintBody = function () {
+          var d = derive();
+          if (secret) {
+            m.setTitle("Copy the key now");
+            m.setBody(String(html`<div class="flex flex-col gap-4">
+              ${raw(ui.alert({ tone: "warning", title: "You won't see this key again", body: "Only the last four characters are kept. If it&apos;s lost, revoke it and generate a new one." }))}
+              <div class="text-[0.85rem]"><b>${d.customer ? d.customer.company : ""}</b> · ${label}</div>
+              <div class="flex items-center gap-2">
+                <code data-testid="new-key" class="flex-1 min-w-0 break-all rounded-lg border-[1.5px] border-[var(--border)] bg-[var(--background)] px-4 py-3 font-mono text-[0.85rem] select-all">${secret}</code>
+                ${raw(ui.button((copied ? CRM.icon("Check", "w-4 h-4 mr-1.5") : CRM.icon("Copy", "w-4 h-4 mr-1.5")) + (copied ? "Copied" : "Copy"), { variant: "outline", attrs: "data-copy" }))}
+              </div>
+              <p class="m-0 text-[0.8rem] text-[var(--muted-foreground)]">Send it to the merchant through a secure channel, never by SMS or in a support chat.</p>
+            </div>`));
+            return;
+          }
+          m.setTitle("Generate a merchant API key");
+          var hint = d.blocked ? html`<span class="text-[0.78rem] text-[var(--destructive)]">${d.blocked}</span>`
+            : d.existing.length > 0 ? html`<span class="text-[0.78rem] text-[var(--warning)] font-semibold flex items-center gap-1">${raw(CRM.icon("AlertTriangle", "w-3.5 h-3.5"))}${d.customer.company} already has ${d.existing.length} active key${d.existing.length === 1 ? "" : "s"} (${d.existing.map(function (k) { return k.label; }).join(", ")}).</span>` : "";
+          m.setBody(String(html`<div class="flex flex-col gap-5">
+            <div class="flex flex-col gap-1.5">
+              <span class="text-[0.85rem] font-bold">Customer <span class="text-[var(--destructive)]">*</span></span>
+              ${raw(ui.select({ ariaLabel: "Customer", searchable: true, placeholder: "Search by name or CICOD number", value: pick, options: d.customers.map(optionFor), attrs: "data-customer" }))}
+              ${hint}
+            </div>
+            <label class="flex flex-col gap-1.5">
+              <span class="text-[0.85rem] font-bold">What it&apos;s for <span class="text-[var(--destructive)]">*</span></span>
+              <input id="gk-label" class="${inputClass}" value="${label}" placeholder="e.g. Website checkout, ERP connector" maxlength="40" />
+              <span class="text-[0.78rem] text-[var(--muted-foreground)]">Helps the next person decide whether it&apos;s safe to revoke.</span>
+            </label>
+          </div>`));
+        };
+        var paintFooter = function () {
+          if (secret) { m.setFooter(ui.button(copied ? "Done" : "I've saved it", { attrs: "data-close-done" })); return; }
+          m.setFooter(ui.button("Cancel", { variant: "outline", attrs: "data-cancel" }) + ui.button("Generate key", { icon: "KeyRound", disabled: !derive().ready, attrs: "data-generate" }));
+        };
+        var paint = function () { paintBody(); paintFooter(); };
+        var off = (function () {
+          var a = S.apiKeysStore.subscribe(function () { if (!secret) paint(); });
+          var b = C.customersStore.subscribe(function () { if (!secret) paint(); });
+          return function () { a(); b(); };
+        })();
+        m.body.addEventListener("crm:select", function (e) { if (e.target.closest("[data-customer]")) { pick = e.detail.value; paint(); } });
+        m.body.addEventListener("input", function (e) { if (e.target.id === "gk-label") { label = e.target.value; paintFooter(); } });
+        m.body.addEventListener("click", function (e) {
+          if (!e.target.closest("[data-copy]")) return;
+          navigator.clipboard.writeText(secret).then(function () { copied = true; CRM.toast.success("Key copied"); paint(); },
+            function () { CRM.toast.error("Couldn't copy. Select the key and copy it by hand."); });
+        });
+        m.footer.addEventListener("click", function (e) {
+          if (e.target.closest("[data-cancel]") || e.target.closest("[data-close-done]")) { m.close(); return; }
+          if (e.target.closest("[data-generate]")) {
+            var d = derive();
+            if (!d.customer) return;
+            secret = S.generateKey(d.customer, label);
+            paint();
+          }
+        });
+        paint();
+        var trig = m.body.querySelector("[data-select-trigger]");
+        if (trig) trig.focus();
+      }
+
+      root.addEventListener("click", function (e) {
+        var t;
+        if ((t = e.target.closest("[data-key-actions]"))) {
+          var k = S.useApiKeys().find(function (x) { return x.id === t.getAttribute("data-key-actions"); });
+          var actions = [{ label: "Open customer", icon: "Eye", onSelect: function () { CRM.go("/crm/customer-mgt/customers/" + k.cicod); } }];
+          if (k.status === "Active") actions.push({ label: "Revoke key", icon: "Ban", danger: true, onSelect: function () { confirmRevoke(k); } });
+          ui.rowActions(t, actions);
+          return;
+        }
+        if ((t = e.target.closest("[data-tab]"))) { state.tab = t.getAttribute("data-tab"); render(); return; }
+        if (e.target.closest('[data-action="generate"]')) { CRM.setParams({ generate: 1 }); openGenerate(); }
+      });
+      root.addEventListener("input", function (e) { if (e.target.id === "key-search") { state.query = e.target.value; render(); } });
+
+      CRM.watch([S.apiKeysStore], render);
+      if (CRM.query().get("generate") === "1") openGenerate();
+    });
+  </script>
+</body>
+</html>

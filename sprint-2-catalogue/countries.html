@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Countries · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/cicod-app-tokens.css" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/settings-shared.js"></script>
+</head>
+<!-- Legacy flow restored: /crm/country, its own flat Settings > Business Setup page - a flat country
+     list, separate from the States it was once bundled with (src/app/crm/settings/components/ReferenceView.tsx's
+     Locations tab). States now live on their own page, linked via "Manage states". -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/settings/countries">
+  <div id="page" class="max-w-[1200px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var ui = CRM.ui, cn = CRM.cn, T = ui.T, esc = CRM.esc;
+      var ST = CRM.lib("mock/settings"), C = CRM.lib("mock/customers");
+      var toast = CRM.toast;
+
+      var state = { query: "" };
+
+      function pending(p) {
+        ui.confirm({ tone: p.danger ? "danger" : "primary", icon: "PowerOff", title: p.title, description: esc(p.description), impact: p.impact, confirmLabel: p.label || "Confirm" })
+          .then(function (r) { if (r) p.run(); });
+      }
+
+      var rowActions = {};
+      function render() {
+        var countries = ST.countriesStore.get(), customers = C.customersStore.get();
+        var addable = ST.MORE_COUNTRIES.filter(function (m) { return !countries.some(function (x) { return x.code === m[0]; }); });
+        var q = state.query.trim().toLowerCase();
+        var list = countries.filter(function (c) { return !q || c.name.toLowerCase().indexOf(q) >= 0 || c.code.toLowerCase().indexOf(q) >= 0; })
+          .sort(function (a, b) { return Number(b.enabled) - Number(a.enabled) || a.name.localeCompare(b.name); });
+        rowActions = {};
+
+        var rows = list.length === 0
+          ? '<tr class="' + cn(T.tr, "hover:bg-transparent") + '"><td colspan="6" class="' + cn(T.td, "py-16 text-center text-[0.88rem] text-[var(--muted-foreground)]") + '">No countries found.</td></tr>'
+          : list.map(function (c) {
+              var n = customers.filter(function (x) { return x.country === c.name; }).length;
+              var toggle = function () {
+                if (c.enabled && n > 0) {
+                  pending({ title: "Stop offering " + c.name + "?", description: "It disappears from address forms. Existing records keep it.", impact: [n + " customer" + (n === 1 ? " is" : "s are") + " in " + c.name], label: "Turn off", danger: true, run: function () { ST.setCountryEnabled(c.code, false); toast.success(c.name + " turned off"); } });
+                } else { ST.setCountryEnabled(c.code, !c.enabled); toast.success(c.enabled ? c.name + " turned off" : c.name + " is now offered in address forms"); }
+              };
+              rowActions[c.code] = [
+                { label: "Manage " + CRM.settingsShared.plural(c.regionLabel.toLowerCase()), icon: "ArrowRight", onSelect: function () { CRM.go("/crm/settings/states?country=" + c.code); } },
+                { label: c.enabled ? "Turn off" : "Turn on", icon: c.enabled ? "PowerOff" : "Power", danger: c.enabled, onSelect: toggle },
+              ];
+              return '<tr class="' + T.tr + '">' +
+                ui.td('<span class="font-mono text-[0.85rem]">' + esc(c.code) + "</span>") +
+                ui.td('<span class="' + cn("font-semibold", !c.enabled && "text-[var(--muted-foreground)]") + '">' + esc(c.name) + "</span>") +
+                ui.td(esc(c.continent), "text-[0.88rem]") +
+                ui.td('<a href="' + CRM.href("/crm/settings/states?country=" + c.code) + '" class="text-[var(--primary)] hover:underline">' + c.regions.length + " " + (c.regions.length === 1 ? c.regionLabel.toLowerCase() : CRM.settingsShared.plural(c.regionLabel.toLowerCase())) + "</a>") +
+                ui.td(String(n), "text-[0.88rem]") +
+                ui.td(ui.statusBadge(c.enabled ? "Active" : "Draft", c.enabled ? "Operating" : "Off")) +
+                ui.actionsTd(ui.rowActionsTrigger('data-ra="' + esc(c.code) + '"', "Actions for " + c.name)) + "</tr>";
+            }).join("");
+
+        var out = ui.pageHeader("Countries", esc("Where CICOD operates. States and counties live on their own pages.")) +
+          '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm flex flex-col">' +
+          '<div class="p-4 border-b border-[var(--border)]">' + CRM.settingsShared.searchBox({ id: "co-search", label: "Find a country", value: state.query, placeholder: "e.g. Nigeria", width: "w-[320px]" }) + "</div>" +
+          '<div class="w-full overflow-x-auto"><div class="' + T.wrap + '"><table class="' + cn(T.table, "min-w-full border-none shadow-none rounded-none") + '">' +
+          '<thead class="' + T.thead + '"><tr class="' + cn(T.tr, "hover:bg-transparent") + '">' + ui.th("Code") + ui.th("Country") + ui.th("Continent") + ui.th("States") + ui.th("Customers") + ui.th("Status") + ui.actionsTh() + "</tr></thead>" +
+          '<tbody class="' + T.tbody + '">' + rows + "</tbody></table></div></div>" +
+          '<div class="p-4 border-t border-[var(--border)] bg-[var(--background)] rounded-b-xl flex flex-col gap-1.5 max-w-sm">' +
+          '<span class="text-[0.82rem] font-bold">Add a country</span>' +
+          ui.select({ ariaLabel: "Add a country", searchable: true, placeholder: "Choose a country", value: "", options: addable.map(function (m) { return m[1]; }), attrs: "data-add-country" }) +
+          "</div></div>";
+        CRM.render(root, out);
+      }
+
+      root.addEventListener("input", function (e) { if (e.target.id === "co-search") { state.query = e.target.value; render(); } });
+      root.addEventListener("crm:select", function (e) {
+        if (!e.target.closest("[data-add-country]")) return;
+        var countries = ST.countriesStore.get();
+        var addable = ST.MORE_COUNTRIES.filter(function (m) { return !countries.some(function (x) { return x.code === m[0]; }); });
+        var m = addable.filter(function (x) { return x[1] === e.detail.value; })[0];
+        if (!m) return;
+        ST.addCountry(m[0]);
+        toast.success(m[1] + " added. Add its states next.");
+        render();
+      });
+      root.addEventListener("click", function (e) {
+        var t;
+        if ((t = e.target.closest("[data-ra]"))) { ui.rowActions(t, rowActions[t.getAttribute("data-ra")] || []); return; }
+        if (e.target.closest("[data-stop]")) return;
+      });
+
+      CRM.watch([ST.countriesStore, C.customersStore], render);
+    });
+  </script>
+</body>
+</html>

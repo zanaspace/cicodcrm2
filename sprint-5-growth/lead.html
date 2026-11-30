@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lead · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/growth-stages.js"></script>
+  <script src="../assets/js/shared/add-customer-modal.js"></script>
+</head>
+<!-- Next.js: src/app/crm/growth/leads/[id]/page.tsx -> components/LeadView.tsx + stages.tsx (+ AddCustomerModal)  (route "/crm/growth/leads/[id]") -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/growth/leads/[id]">
+  <div id="page" class="max-w-[1600px] w-full mx-auto flex flex-col gap-6"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var ui = CRM.ui, cn = CRM.cn, esc = CRM.esc;
+      var G = CRM.lib("mock/growth"), F = CRM.lib("format"), SET = CRM.lib("mock/settings");
+      var ST = CRM.growthStages;
+      var id = CRM.routeParams.id;
+      var KIND_ICON = { note: "StickyNote", stage: "Flag", call: "Phone", created: "UserPlus", owner: "UserCheck" };
+
+      var getLead = function () { return G.leadsStore.get().find(function (l) { return l.id === id; }); };
+      var state = { text: "", kind: "call" };
+
+      function panelHead(title) {
+        return '<div class="px-6 py-4 border-b border-[var(--border)] bg-[var(--background)]"><h3 class="text-[0.95rem] font-heading font-bold m-0">' + esc(title) + "</h3></div>";
+      }
+
+      /* ---------------- Dialogs ---------------- */
+      var converting = false;
+      function convert() {
+        var lead = getLead();
+        if (!lead || converting) return;
+        if (!CRM.addCustomerModal) { console.error("add-customer-modal.js is not loaded"); return; }
+        var SECTORS = SET.useSectors();
+        var sector = Object.keys(SECTORS).indexOf(lead.sector) >= 0 ? lead.sector : "";
+        converting = true;
+        CRM.addCustomerModal.open({
+          prefill: { company: lead.company, sector: sector, contactName: lead.contact, contactEmail: lead.email, contactPhone: lead.phone ? F.formatPhone(lead.phone).replace("+234 ", "0") : "", state: lead.state },
+          onCreated: function (c) { G.markWon(lead.id, c.cicod, c.company); },
+          onClose: function () { converting = false; },
+        });
+      }
+      function lose() {
+        var lead = getLead();
+        ui.confirm({
+          tone: "danger", icon: "XCircle",
+          title: "Mark " + lead.company + " as lost?",
+          description: "The lead leaves the open pipeline. You can reopen it later.",
+          reasons: G.LOST_REASONS,
+          confirmLabel: "Mark as lost",
+        }).then(function (r) {
+          if (!r) return;
+          G.markLost(lead.id, r.reason || "Other", r.note || "");
+          CRM.toast.success(lead.company + " marked as lost");
+        });
+      }
+      function change() { ST.openMoveStage({ lead: getLead(), onConvert: convert, onLose: lose }); }
+      function move(to) { G.moveLead(id, to.id); CRM.toast.success("Moved to " + to.label); }
+
+      /* ---------------- StageCard ---------------- */
+      function stageCard(lead) {
+        var stages = G.stagesStore.get();
+        var idx = stages.findIndex(function (s) { return s.id === lead.stage; });
+        var won = lead.stage === "won", lost = lead.stage === "lost";
+        var editable = idx >= 0;
+        var prev = editable ? stages[idx - 1] : undefined;
+        var next = editable ? stages[idx + 1] : undefined;
+        var sinceA = lead.activity.find(function (a) { return a.kind === "stage" || a.kind === "created"; });
+        var since = sinceA ? sinceA.at : lead.createdAt;
+        var days = Math.max(0, -F.daysUntil(since.slice(0, 10)));
+        var steps = stages.concat([Object.assign({}, G.WON_STAGE, { win: true })]);
+
+        var h = '<section class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden" aria-labelledby="stage-title">' +
+          '<div class="px-5 py-3 border-b border-[var(--border)] bg-[var(--background)] flex items-center justify-between gap-4 flex-wrap"><div class="flex items-center gap-3">' +
+          '<h3 id="stage-title" class="text-[0.95rem] font-heading font-bold m-0">Pipeline stage</h3>' + ST.stageBadge(lead.stage) +
+          '<span class="text-[0.8rem] text-[var(--muted-foreground)]">' +
+          esc(editable ? "Step " + (idx + 1) + " of " + stages.length + " · " + (days === 0 ? "moved here today" : days + " day" + (days === 1 ? "" : "s") + " in this stage") : won ? "Converted to a customer" : lost ? "Out of the pipeline" : "Its stage was removed; pick a new one") +
+          "</span></div>";
+        if (editable || (!won && !lost)) {
+          h += '<div class="flex items-center gap-2">' +
+            (prev ? ui.button(CRM.icon("ArrowLeft", "w-4 h-4 mr-1.5") + " Back to " + esc(prev.label), { variant: "outline", size: "sm", attrs: 'data-move="' + esc(prev.id) + '"' }) : "") +
+            ui.button(CRM.icon("Shuffle", "w-4 h-4 mr-1.5") + " Change stage", { variant: "outline", size: "sm", attrs: "data-change" }) +
+            (next ? ui.button("Move to " + esc(next.label) + " " + CRM.icon("ArrowRight", "w-4 h-4 ml-1.5"), { size: "sm", attrs: 'data-move="' + esc(next.id) + '"' })
+              : editable ? ui.button(CRM.icon("PartyPopper", "w-4 h-4 mr-1.5") + " Convert to customer", { size: "sm", attrs: "data-convert" }) : "") +
+            "</div>";
+        }
+        h += '</div><ol class="flex items-center gap-2 px-5 py-4 m-0 list-none" aria-label="Stages">';
+        steps.forEach(function (st, i) {
+          var reached = won || (editable && i <= idx);
+          var current = st.id === lead.stage;
+          var clickable = editable && !current;
+          var action = st.win ? "Convert to customer" : "Move to " + st.label;
+          h += '<li class="flex items-center gap-2 flex-1 last:flex-none min-w-0">' +
+            '<button type="button"' + (clickable ? "" : " disabled") + (st.win ? " data-convert" : ' data-move="' + esc(st.id) + '"') + (current ? ' aria-current="step"' : "") +
+            (clickable ? ' title="' + esc(action) + '"' : "") + ' aria-label="' + esc(clickable ? st.label + ": " + action : st.label) + '"' +
+            ' class="' + cn("flex items-center gap-2.5 rounded-full pr-3 -ml-1 pl-1 py-1 transition-colors disabled:cursor-default group min-w-0", clickable && "hover:bg-[var(--accent-soft)]") + '">' +
+            '<span class="' + cn("w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-[0.75rem] font-bold transition-colors",
+              reached && !current ? "bg-[var(--primary)] text-[var(--primary-foreground)]" : current ? "border-2 border-[var(--primary)] text-[var(--primary)]" : "bg-[var(--muted)] text-[var(--muted-foreground)]",
+              clickable && !reached && "group-hover:bg-[var(--primary)] group-hover:text-[var(--primary-foreground)]",
+              lost && "opacity-50") + '">' +
+            (reached && !current ? CRM.icon("Check", "w-4 h-4") : st.win ? CRM.icon("PartyPopper", "w-3.5 h-3.5") : i + 1) + "</span>" +
+            '<span class="' + cn("text-[0.85rem] font-heading font-semibold whitespace-nowrap truncate", reached || current ? "text-[var(--foreground)]" : "text-[var(--muted-foreground)]", clickable && "group-hover:text-[var(--primary)]") + '">' + esc(st.label) + "</span></button>" +
+            (i < steps.length - 1 ? '<span class="' + cn("h-0.5 flex-1 rounded-full min-w-4", won || (editable && i < idx) ? "bg-[var(--primary)]" : "bg-[var(--muted)]") + '"></span>' : "") +
+            "</li>";
+        });
+        h += "</ol>";
+        if (editable) {
+          h += '<div class="px-5 pb-3 -mt-1 flex items-center justify-between gap-4 text-[0.78rem] text-[var(--muted-foreground)]"><span>Tip: click any stage above to move the lead there. Every move is logged in Activity.</span>' +
+            '<button type="button" data-lose class="font-semibold text-[var(--destructive)] hover:underline">Mark as lost</button></div>';
+        }
+        return h + "</section>";
+      }
+
+      /* ---------------- ActivityCard ---------------- */
+      function activityCard(lead) {
+        var h = '<section class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">' + panelHead("Activity") +
+          '<form id="activity-form" class="p-6 border-b border-[var(--border)] flex flex-col gap-3"><div class="flex gap-1" role="tablist" aria-label="Activity type">' +
+          ["call", "note"].map(function (k) {
+            return '<button type="button" role="tab" data-kind="' + k + '" aria-selected="' + (state.kind === k) + '" class="' + cn("px-3 py-1 rounded-full text-[0.78rem] font-semibold", state.kind === k ? "bg-[var(--secondary)] text-[var(--secondary-foreground)]" : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]") + '">' + (k === "call" ? "Log a call" : "Add a note") + "</button>";
+          }).join("") + "</div>" +
+          '<label for="lead-activity" class="sr-only">Activity</label>' +
+          '<textarea id="lead-activity" rows="3" placeholder="' + (state.kind === "call" ? "What did you discuss? First line is the summary." : "First line becomes the title.") + '" class="p-3 rounded-md border-[1.5px] border-[var(--input)] bg-[var(--background)] text-[0.9rem] focus:outline-none focus:border-[var(--ring)] resize-none">' + esc(state.text) + "</textarea>" +
+          ui.button(CRM.icon("Send", "w-4 h-4 mr-2") + " Save", { type: "submit", disabled: !state.text.trim(), cls: "self-end", attrs: "data-activity-save" }) +
+          '</form><ol class="p-6 flex flex-col">';
+        lead.activity.forEach(function (a, i) {
+          h += '<li class="flex gap-4"><div class="flex flex-col items-center">' +
+            '<span class="w-8 h-8 rounded-full flex items-center justify-center shrink-0 bg-[var(--accent)] text-[var(--primary)]">' + CRM.icon(KIND_ICON[a.kind], "w-4 h-4") + "</span>" +
+            (i < lead.activity.length - 1 ? '<span class="w-px flex-1 bg-[var(--border)] my-1"></span>' : "") + "</div>" +
+            '<div class="pb-5 flex-1 min-w-0"><div class="flex items-baseline justify-between gap-4"><span class="font-semibold text-[0.9rem]">' + esc(a.title) + "</span>" +
+            '<span class="text-[0.75rem] text-[var(--muted-foreground)] whitespace-nowrap">' + esc(F.formatDate(a.at)) + "</span></div>" +
+            (a.body ? '<p class="m-0 mt-1 text-[0.85rem] text-[var(--muted-foreground)] whitespace-pre-line">' + esc(a.body) + "</p>" : "") +
+            '<span class="text-[0.75rem] text-[var(--muted-foreground)]">by ' + esc(a.by) + "</span></div></li>";
+        });
+        return h + "</ol></section>";
+      }
+
+      function render() {
+        var lead = getLead();
+        if (!lead) {
+          CRM.render(root, '<div class="flex flex-col items-center justify-center text-center gap-3 py-24 border border-dashed border-[var(--border)] rounded-xl bg-[var(--card)]">' +
+            '<div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center">' + CRM.icon("SearchX", "w-5 h-5 text-[var(--primary)]") + "</div>" +
+            '<p class="font-heading font-bold text-[1.1rem] m-0">No lead with ID “' + esc(id) + "”</p>" +
+            '<a href="' + CRM.href("/crm/growth/leads") + '">' + ui.button("Back to leads", { variant: "outline" }) + "</a></div>");
+          return;
+        }
+        var isOpen = G.isOpenStage(lead.stage);
+        var partner = lead.partnerId ? G.partnersStore.get().find(function (p) { return p.id === lead.partnerId; }) : undefined;
+
+        var out = '<div class="flex items-start justify-between gap-6"><div class="min-w-0">' +
+          '<a href="' + CRM.href("/crm/growth/leads") + '" class="inline-flex items-center gap-1.5 text-[0.85rem] font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)] mb-2">' + CRM.icon("ArrowLeft", "w-4 h-4") + " Leads</a>" +
+          '<h1 class="text-2xl font-heading font-extrabold m-0 flex items-center gap-3 flex-wrap">' + esc(lead.company) + ST.stageBadge(lead.stage) + "</h1>" +
+          '<p class="text-[0.88rem] text-[var(--muted-foreground)] mt-1.5 mb-0 flex items-center gap-2 flex-wrap">' +
+          "<span>" + esc(lead.contact + (lead.designation ? ", " + lead.designation : "")) + '</span><span aria-hidden="true">·</span>' +
+          "<span>Source: " + esc(lead.source + (partner ? " (" + partner.name + ")" : "")) + '</span><span aria-hidden="true">·</span>' +
+          "<span>Created " + esc(F.formatDate(lead.createdAt)) + "</span></p></div>" +
+          '<div class="flex items-center gap-3 shrink-0 pt-7">' +
+          (isOpen ? ui.button(CRM.icon("PartyPopper", "w-4 h-4 mr-2") + " Convert to customer", { attrs: "data-convert" }) : "") +
+          (lead.stage === "won" && lead.customerCicod ? '<a href="' + CRM.href("/crm/customer-mgt/customers/" + lead.customerCicod) + '">' + ui.button("Open customer", { variant: "outline" }) + "</a>" : "") +
+          (lead.stage === "lost" ? ui.button(CRM.icon("RotateCcw", "w-4 h-4 mr-2") + " Reopen", { variant: "outline", attrs: "data-reopen" }) : "") +
+          (isOpen ? ui.rowActionsTrigger("data-more", "More lead actions", "w-10 h-10") : "") +
+          "</div></div>";
+
+        if (lead.stage === "lost") out += ui.alert({ tone: "default", title: esc("Lost: " + (lead.lostReason || "no reason given")), body: "Reopen the lead if the conversation starts again." });
+        if (lead.stage === "won") out += ui.alert({ tone: "info", title: "Won and converted", body: esc("This lead became customer #" + lead.customerCicod + ". Billing, onboarding and support now happen on the customer page.") });
+        if (isOpen && !lead.owner) out += ui.alert({ tone: "warning", title: "Nobody owns this lead yet", body: "Website sign-ups arrive unassigned. Pick an owner so someone follows up." });
+
+        out += stageCard(lead);
+
+        var overdue = lead.nextFollowUp && F.daysUntil(lead.nextFollowUp) < 0;
+        out += '<div class="grid grid-cols-3 gap-6 items-start"><div class="col-span-2 flex flex-col gap-6">' + activityCard(lead) + "</div>" +
+          '<div class="col-span-1 flex flex-col gap-6">' +
+          '<section class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">' + panelHead("Ownership and follow-up") +
+          '<div class="p-6 flex flex-col gap-4"><label class="flex flex-col gap-1.5"><span class="text-[0.85rem] font-bold">Owner</span>' +
+          ui.select({ options: G.OWNERS, value: lead.owner || "", placeholder: "Unassigned", ariaLabel: "Owner", attrs: "data-owner" }) + "</label>" +
+          '<div class="flex flex-col gap-1.5"><span class="text-[0.85rem] font-bold">Next follow-up</span><div class="flex items-center gap-2 flex-wrap">' +
+          [1, 3, 7].map(function (d) {
+            return '<button type="button" data-follow="' + d + '"' + (isOpen ? "" : " disabled") + ' class="px-3 h-8 rounded-full border-[1.5px] border-[var(--border)] text-[0.8rem] font-semibold hover:border-[var(--primary)] disabled:opacity-50">' + (d === 1 ? "Tomorrow" : "In " + d + " days") + "</button>";
+          }).join("") + "</div>" +
+          '<span class="' + cn("text-[0.82rem]", overdue ? "text-[var(--destructive)] font-semibold" : "text-[var(--muted-foreground)]") + '">' + CRM.icon("CalendarClock", "w-3.5 h-3.5 inline mr-1") +
+          esc(lead.nextFollowUp ? F.formatDate(lead.nextFollowUp) + " (" + F.formatRelative(lead.nextFollowUp) + ")" : "No follow-up set") + "</span></div></div></section>" +
+          '<section class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">' + panelHead("Details") +
+          '<dl class="p-6 grid grid-cols-[120px_1fr] gap-y-3 text-[0.88rem] m-0">' +
+          '<dt class="text-[var(--muted-foreground)]">Interested in</dt><dd class="m-0 font-medium">' + esc(lead.interest) + "</dd>" +
+          '<dt class="text-[var(--muted-foreground)]">Est. value</dt><dd class="m-0 font-medium">' + esc(lead.estMonthly ? F.formatMoney(lead.estMonthly) + "/month" : "Not known yet") + "</dd>" +
+          '<dt class="text-[var(--muted-foreground)]">Email</dt><dd class="m-0">' + (lead.email ? '<a class="hover:text-[var(--primary)]" href="mailto:' + esc(lead.email) + '">' + CRM.icon("Mail", "w-3.5 h-3.5 inline mr-1") + esc(lead.email) + "</a>" : "—") + "</dd>" +
+          '<dt class="text-[var(--muted-foreground)]">Phone</dt><dd class="m-0">' + esc(lead.phone ? F.formatPhone(lead.phone) : "—") + "</dd>" +
+          '<dt class="text-[var(--muted-foreground)]">Sector</dt><dd class="m-0">' + esc(lead.sector) + "</dd>" +
+          '<dt class="text-[var(--muted-foreground)]">State</dt><dd class="m-0">' + esc(lead.state || "—") + "</dd>" +
+          "</dl></section></div></div>";
+
+        CRM.render(root, out);
+      }
+
+      /* ---------------- Events ---------------- */
+      root.addEventListener("click", function (e) {
+        var t, lead = getLead();
+        if (!lead) return;
+        if ((t = e.target.closest("[data-convert]"))) { if (!t.disabled) convert(); return; }
+        if (e.target.closest("[data-change]")) { change(); return; }
+        if (e.target.closest("[data-lose]")) { lose(); return; }
+        if ((t = e.target.closest("[data-move]"))) {
+          if (t.disabled) return;
+          var to = G.stagesStore.get().find(function (s) { return s.id === t.getAttribute("data-move"); });
+          if (to) move(to);
+          return;
+        }
+        if (e.target.closest("[data-reopen]")) { G.reopenLead(lead.id); CRM.toast.success("Lead reopened"); return; }
+        if ((t = e.target.closest("[data-more]"))) {
+          ui.rowActions(t, [
+            { label: "Change stage…", icon: "Shuffle", onSelect: change },
+            { label: "Assign to me", icon: "UserCheck", onSelect: function () { G.assignLead(lead.id, G.OWNERS[0]); CRM.toast.success("Assigned to you"); } },
+            { label: "Mark as lost", icon: "XCircle", danger: true, onSelect: lose },
+          ]);
+          return;
+        }
+        if ((t = e.target.closest("[data-follow]"))) {
+          var d = Number(t.getAttribute("data-follow"));
+          G.updateLead(lead.id, { nextFollowUp: F.daysFromToday(d) });
+          CRM.toast.success("Follow-up set for " + F.formatDate(F.daysFromToday(d)));
+          return;
+        }
+        if ((t = e.target.closest("[data-kind]"))) { state.kind = t.getAttribute("data-kind"); render(); }
+      });
+      root.addEventListener("crm:select", function (e) {
+        if (!e.target.hasAttribute("data-owner")) return;
+        G.assignLead(id, e.detail.value);
+        CRM.toast.success("Assigned to " + e.detail.value);
+      });
+      root.addEventListener("input", function (e) {
+        if (e.target.id !== "lead-activity") return;
+        state.text = e.target.value;
+        var b = root.querySelector("[data-activity-save]");
+        if (b) b.disabled = !state.text.trim();
+      });
+      root.addEventListener("submit", function (e) {
+        if (e.target.id !== "activity-form") return;
+        e.preventDefault();
+        if (!state.text.trim()) return;
+        var parts = state.text.trim().split("\n"), first = parts[0], rest = parts.slice(1);
+        G.addLeadNote(id, state.kind === "call" ? "Call: " + first.slice(0, 70) : first.slice(0, 80), rest.join("\n") || undefined, state.kind);
+        state.text = "";
+        CRM.toast.success(state.kind === "call" ? "Call logged" : "Note added");
+      });
+
+      CRM.watch([G.leadsStore, G.stagesStore, G.partnersStore], render);
+      var first = getLead();
+      if (CRM.query().get("convert") === "1" && first && G.isOpenStage(first.stage)) convert();
+    });
+  </script>
+</body>
+</html>

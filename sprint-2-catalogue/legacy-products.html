@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Products · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/crud-list.js"></script>
+  <script src="../assets/js/shared/product-management-data.js"></script>
+</head>
+<!-- Next.js: src/app/crm/product-management/products/page.tsx + components/ProductModal.tsx  (route "/crm/product-management/products")
+     Restored to the sidebar (Product Management); create/edit moved to a separate full page (product-editor.html), matching the legacy flow. -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/product-management/products">
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var ui = CRM.ui, esc = CRM.esc, CL = CRM.crudList, PM = CRM.pm;
+      var CURRENT_USER = "Adeola Adesina";
+
+      var ALL_COLUMNS = [
+        { id: "code", label: "Product Code" },
+        { id: "name", label: "Name" },
+        { id: "description", label: "Description" },
+        { id: "productType", label: "Product Type" },
+        { id: "serviceType", label: "Service Type" },
+        { id: "createdBy", label: "Created By" },
+        { id: "createdTime", label: "Created Time" },
+        { id: "updatedBy", label: "Updated By" },
+        { id: "updatedTime", label: "Updated Time" },
+        { id: "status", label: "Status" },
+      ];
+
+      var searchField = "Select Filter"; // never changed in the TSX (no field picker is rendered)
+
+      function changeStatus(s, status) {
+        if (status === s.status) return;
+        list.update(s.id, { status: status });
+        PM.productsStore.set(function (prev) { return prev.map(function (x) { return x.id === s.id ? Object.assign({}, x, { status: status }) : x; }); });
+        CRM.toast.success(s.name + " is now " + status.toLowerCase());
+      }
+
+      var td = ui.td;
+      var list = CL.mount({
+        root: root,
+        currentUser: CURRENT_USER,
+        title: "Products",
+        createLabel: "Create Product",
+        columns: ALL_COLUMNS,
+        rows: PM.useProducts(),
+        debounce: 600,
+        skeletonOnType: true,
+        emptyText: "No products found",
+        colSpan: function (active) { return active.length + 1; },
+        filter: function (pt, q) {
+          switch (searchField) {
+            case "Product Code": return pt.code.toLowerCase().includes(q);
+            case "Name": return pt.name.toLowerCase().includes(q);
+            case "Description": return pt.description.toLowerCase().includes(q);
+            case "Product Type": return pt.productType.toLowerCase().includes(q);
+            case "Service Type": return pt.serviceType.toLowerCase().includes(q);
+            case "Created By": return pt.createdBy.toLowerCase().includes(q);
+            case "Updated By": return pt.updatedBy.toLowerCase().includes(q);
+            case "Status": return pt.status.toLowerCase().includes(q);
+            default:
+              return pt.name.toLowerCase().includes(q) || pt.code.toLowerCase().includes(q) || pt.description.toLowerCase().includes(q) || pt.createdBy.toLowerCase().includes(q);
+          }
+        },
+        cell: function (id, s) {
+          switch (id) {
+            case "code": return td(esc(s.code), "text-[var(--foreground)] whitespace-nowrap font-medium");
+            case "name": return td('<span class="text-[0.9rem] max-w-[200px] block whitespace-normal" title="' + esc(s.name) + '">' + esc(s.name) + "</span>", "text-[var(--foreground)]");
+            case "description": return td('<span class="line-clamp-2 w-[220px]" title="' + esc(s.description) + '">' + esc(s.description || "-") + "</span>", "text-[0.85rem] text-[var(--foreground)]");
+            case "productType": return td(esc(s.productType), "text-[var(--foreground)] whitespace-nowrap");
+            case "serviceType": return td(esc(s.serviceType), "text-[var(--foreground)] whitespace-nowrap");
+            case "createdBy": return td(esc(s.createdBy), "text-[var(--foreground)] whitespace-nowrap");
+            case "createdTime": return td(esc(s.createdTime), "text-[0.85rem] text-[var(--foreground)] whitespace-nowrap");
+            case "updatedBy": return td(esc(s.updatedBy), "text-[var(--foreground)] whitespace-nowrap");
+            case "updatedTime": return td(esc(s.updatedTime), "text-[0.85rem] text-[var(--foreground)] whitespace-nowrap");
+            case "status": return CL.statusCell(s.status);
+          }
+          return "";
+        },
+        menu: "local",
+        menuH: 136,
+        menuItems: function (s) {
+          return [
+            { label: "Open", icon: "Eye", onSelect: function () { CRM.go("/crm/product-management/products/" + s.id); } },
+            { label: s.status === "Active" ? "Suspend" : "Activate", icon: "Power", onSelect: function () { changeStatus(s, s.status === "Active" ? "Inactive" : "Active"); } },
+            { label: "Delete", icon: "Trash2", danger: true, onSelect: function () { list.askDelete(s); } },
+          ];
+        },
+        openModal: function (mode) { CRM.go(mode === "create" ? "/crm/product-management/products/new" : "/crm/product-management/products"); },
+        onDeleted: function (row) { PM.productsStore.set(function (prev) { return prev.filter(function (x) { return x.id !== row.id; }); }); },
+        deleteTitle: "Delete Product",
+        nameOf: function (s) { return s.name; },
+      });
+    });
+  </script>
+</body>
+</html>

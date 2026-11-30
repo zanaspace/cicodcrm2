@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dunning policy · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/editor.js"></script>
+  <script src="../assets/js/shared/billing-actions.js"></script>
+</head>
+<!-- Next.js: src/app/crm/billing/dunning/[id]/page.tsx -> src/app/crm/billing/components/PolicyEditor.tsx (+ Timeline.tsx, catalogue/components/editor.tsx)  (route "/crm/billing/dunning/[id]", ?model= &from=) -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/billing/dunning/[id]">
+  <div id="page"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, ui = CRM.ui, fmt = CRM.fmt, cn = CRM.cn, E = CRM.editor, esc = CRM.esc;
+      var B = CRM.lib("mock/billing"), C = CRM.lib("mock/customers"), K = CRM.lib("mock/catalogue"), M = CRM.lib("mock/messaging");
+      var inputClass = E.inputClass;
+
+      var MODELS = Object.keys(K.BILLING_MODEL_LABEL);
+      var STEP_TYPES = ["Reminder", "Warning", "Final notice"];
+      var NONE = "None";
+
+      function blank(model, from) {
+        var models = model ? [model] : [];
+        return {
+          id: "policy-" + Date.now(),
+          name: model ? K.BILLING_MODEL_LABEL[model] + " dunning" : "",
+          billingModels: models,
+          steps: from ? from.steps.map(function (s) { return Object.assign({}, s, { id: s.id + "-" + Date.now() }); }) : [{ id: "s1", offsetDays: -7, type: "Reminder", emailTemplate: "em-reminder", smsTemplate: "sms-short" }],
+          graceDays: from && from.graceDays != null ? from.graceDays : 3,
+          autoSuspend: false,
+          skipPaused: true,
+          skipPendingTransfers: true,
+          status: "Draft",
+          updatedAt: fmt.daysFromToday(0),
+          updatedBy: fmt.CURRENT_USER,
+        };
+      }
+
+      /* ---------- PolicyEditor (route wrapper) ---------- */
+      var id, isNew, newInitial, form;
+      function setup() {
+        id = CRM.routeParams.id;
+        isNew = id === "new";
+        var q = CRM.query();
+        var model = q.get("model"), from = q.get("from");
+        var source = B.policiesStore.get().find(function (p) { return p.id === from; });
+        newInitial = isNew ? blank(MODELS.indexOf(model) >= 0 ? model : undefined, source) : null;
+        var original = isNew ? undefined : B.policiesStore.get().find(function (p) { return p.id === id; });
+        form = null;
+        if (isNew || original) {
+          var initial = original || newInitial;
+          form = { p: JSON.parse(JSON.stringify(initial)), previewStep: (initial.steps[0] && initial.steps[0].id) || "", previewChannel: "email" };
+        }
+      }
+
+      function getOriginal() { return isNew ? undefined : B.policiesStore.get().find(function (p) { return p.id === id; }); }
+
+      function notFound() {
+        root.className = "";
+        return '<div class="flex flex-col items-center justify-center text-center gap-3 py-24 border border-dashed border-[var(--border)] rounded-xl bg-[var(--card)]">' +
+          '<div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center">' + CRM.icon("SearchX", "w-5 h-5 text-[var(--primary)]") + "</div>" +
+          '<p class="font-heading font-bold text-[1.1rem] m-0">No dunning policy “' + esc(id) + "”</p>" +
+          '<a href="' + CRM.href("/crm/billing/dunning") + '">' + ui.button("Back to policies", { variant: "outline" }) + "</a></div>";
+      }
+
+      /* ---------- PolicyForm ---------- */
+      var v = {}; // values derived during render that event handlers need
+
+      function render() {
+        if (!form) { CRM.render(root, notFound()); return; }
+        root.className = "max-w-[1600px] w-full mx-auto flex flex-col gap-6";
+        var original = getOriginal();
+        var initial = original || newInitial;
+        var policies = B.policiesStore.get(), customers = C.useCustomers(), pauses = B.pausesStore.get(), templates = M.useTemplates();
+        var p = form.p, previewStep = form.previewStep, previewChannel = form.previewChannel;
+        var dirty = JSON.stringify(p) !== JSON.stringify(initial);
+        var status = original ? original.status : "Draft";
+        var isNewForm = !original;
+
+        // Billing models already owned by another live policy can't be claimed twice.
+        var takenBy = function (m) { return policies.find(function (x) { return x.id !== p.id && x.status === "Live" && x.billingModels.includes(m); }); };
+
+        // Impact: run the draft against today's customers.
+        var asLive = Object.assign({}, p, { status: "Live" });
+        var scenario = policies.filter(function (x) { return x.id !== p.id; }).concat([asLive]);
+        var covered = customers.filter(function (c) { return c.status === "Active" && p.billingModels.includes(B.billingModelOf(c)); });
+        var states = covered.map(function (c) { return { c: c, s: B.getDunningState(c, scenario, pauses) }; }).filter(function (x) { return x.s && x.s.policy && x.s.policy.id === p.id; });
+        var readyToSuspend = states.filter(function (x) { return x.s.stage === "ready_to_suspend"; });
+        var sample = (states[0] && states[0].c) || covered[0] || customers[0];
+
+        var sorted = p.steps.slice().sort(function (a, b) { return a.offsetDays - b.offsetDays; });
+        var offsets = p.steps.map(function (s) { return s.offsetDays; });
+        var tplIds = [];
+        p.steps.forEach(function (s) { tplIds.push(s.emailTemplate, s.smsTemplate); });
+        var checks = [
+          { label: "Has a name", ok: !!p.name.trim() },
+          { label: "Applies to at least one billing model", ok: p.billingModels.length > 0 },
+          { label: "Has at least one step", ok: p.steps.length > 0 },
+          { label: "Every step sends email or SMS", ok: p.steps.every(function (s) { return s.emailTemplate || s.smsTemplate; }) },
+          { label: "No two steps on the same day", ok: new Set(offsets).size === offsets.length },
+        ].concat(
+          tplIds.filter(function (x, i, a) { return x && a.indexOf(x) === i; })
+            .map(function (x) { return templates.find(function (t) { return t.id === x; }); })
+            .filter(function (t) { return t && t.category !== "Billing"; })
+            .map(function (t) { return { label: "“" + t.name + "” is a " + t.category + " template; its wording may not suit a payment reminder", ok: false, warn: true }; }),
+          p.steps.some(function (s) { return !s.emailTemplate; }) ? [{ label: "Some steps are SMS-only: customers without a mobile number get nothing", ok: false, warn: true }] : [],
+          p.autoSuspend ? [{ label: "Suspends automatically " + (p.graceDays ? p.graceDays + " days after the due date" : "on the due date"), ok: false, warn: true }] : []
+        );
+        var canPublish = checks.every(function (c) { return c.ok || c.warn; });
+
+        var selected = p.steps.find(function (s) { return s.id === previewStep; }) || sorted[0];
+        var tpl = selected ? M.templateById(previewChannel === "email" ? selected.emailTemplate : selected.smsTemplate) : undefined;
+        var dueDate = sample ? fmt.formatDate(sample.subscription.renewsAt) : fmt.formatDate(fmt.daysFromToday(7));
+        var suspendDate = fmt.formatDate(fmt.daysFromToday((sample ? fmt.daysUntil(sample.subscription.renewsAt) : 7) + p.graceDays + 1));
+
+        var tplOptions = function (channel) { return [NONE].concat(templates.filter(function (t) { return t.channel === channel; }).map(function (t) { return t.name; })); };
+        v = { p: p, covered: covered, states: states, readyToSuspend: readyToSuspend, sorted: sorted, templates: templates, isNew: isNewForm, tpl: tpl };
+
+        var out = "";
+        // Header
+        out += '<div class="flex items-start justify-between gap-6"><div>' +
+          '<a href="' + CRM.href("/crm/billing/dunning") + '" class="inline-flex items-center gap-1.5 text-[0.85rem] font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)] mb-2">' + CRM.icon("ArrowLeft", "w-4 h-4") + " Dunning policies</a>" +
+          '<h1 class="text-2xl font-heading font-extrabold m-0 flex items-center gap-3">' + esc(isNewForm ? "New dunning policy" : original.name) +
+          (!isNewForm ? ui.statusBadge(status) : "") +
+          (dirty ? '<span class="text-[0.75rem] font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] px-2 py-0.5 rounded-full">Unsaved changes</span>' : "") + "</h1>" +
+          '<p class="text-[0.85rem] text-[var(--muted-foreground)] mt-1.5 mb-0">' + esc(isNewForm ? "Policies start as drafts. Nothing is sent until you publish." : "Last updated " + fmt.formatDate(original.updatedAt) + " by " + original.updatedBy) + "</p>" +
+          "</div>" +
+          '<div class="flex items-center gap-3 shrink-0 pt-7">' +
+          ui.button("Send test to me", { variant: "outline", icon: "Send", disabled: !tpl, attrs: "data-test-send" }) +
+          (status === "Live"
+            ? ui.button("Save changes", { icon: "Save", disabled: !dirty || !canPublish, attrs: "data-save-live" })
+            : ui.button("Save draft", { variant: "outline", icon: "Save", disabled: !p.name.trim(), attrs: "data-save-draft" }) + ui.button("Publish", { icon: "Rocket", disabled: !canPublish, attrs: "data-publish" })) +
+          "</div></div>";
+
+        // Basics
+        var modelChips = '<div class="flex flex-wrap gap-2">' + MODELS.map(function (m) {
+          var on = p.billingModels.includes(m);
+          var owner = takenBy(m);
+          return '<button type="button" role="checkbox" data-model="' + m + '" aria-checked="' + on + '"' + (owner && !on ? " disabled" : "") + (owner ? ' title="' + esc("Covered by " + owner.name) + '"' : "") +
+            ' class="' + cn("px-4 h-9 rounded-full border-[1.5px] text-[0.85rem] font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed", on ? "border-[var(--primary)] bg-[var(--accent)] text-[var(--accent-foreground)]" : "border-[var(--border)]") + '">' +
+            esc(K.BILLING_MODEL_LABEL[m] + (owner && !on ? " (" + owner.name + ")" : "")) + "</button>";
+        }).join("") + "</div>";
+        var basics = E.card("Basics", null, "", '<div class="grid grid-cols-2 gap-5">' +
+          E.field({ label: "Policy name", required: true }, '<input id="policy-name" class="' + inputClass + '" value="' + esc(p.name) + '" placeholder="e.g. Per transaction dunning" />') +
+          E.field({ label: "Applies to billing models", required: true, group: true, hint: "A billing model can only have one live policy." }, modelChips) +
+          "</div>");
+
+        // Timeline
+        var stepRows = sorted.map(function (s) {
+          var emailTpl = M.templateById(s.emailTemplate), smsTpl = M.templateById(s.smsTemplate);
+          return '<div data-step="' + esc(s.id) + '" class="' + cn("grid grid-cols-[190px_170px_minmax(0,1fr)_36px] gap-3 items-end p-4 rounded-lg border-[1.5px] cursor-pointer", previewStep === s.id ? "border-[var(--primary)] bg-[var(--accent)]/40" : "border-[var(--border)]") + '">' +
+            E.field({ label: "When" }, '<div class="flex items-center gap-1.5">' +
+              '<input type="number" min="0" max="60" aria-label="Days" data-offset="' + esc(s.id) + '" data-keep="off-' + esc(s.id) + '" class="' + cn(inputClass, "w-16 px-2") + '" value="' + Math.abs(s.offsetDays) + '" />' +
+              ui.select({ ariaLabel: "Before or after due date", options: ["before", "after"], value: s.offsetDays <= 0 ? "before" : "after", cls: "h-10", attrs: 'data-step-field="side"' }) + "</div>") +
+            E.field({ label: "Message type" }, ui.select({ options: STEP_TYPES, value: s.type, ariaLabel: "Message type", attrs: 'data-step-field="type"' })) +
+            '<div class="col-start-3 row-start-1" aria-hidden="true"></div>' +
+            '<div class="col-span-3 grid grid-cols-2 gap-3">' +
+            E.field({ label: "Email" }, ui.select({ options: tplOptions("email"), value: emailTpl ? emailTpl.name : NONE, ariaLabel: "Email template", attrs: 'data-step-field="email"' })) +
+            E.field({ label: "SMS" }, ui.select({ options: tplOptions("sms"), value: smsTpl ? smsTpl.name : NONE, ariaLabel: "SMS template", attrs: 'data-step-field="sms"' })) +
+            "</div>" +
+            '<button type="button" data-remove-step="' + esc(s.id) + '" aria-label="' + esc("Remove " + s.type + " step") + '" class="col-start-4 row-start-1 h-10 w-9 flex items-center justify-center rounded-md text-[var(--muted-foreground)] hover:text-[var(--destructive)] hover:bg-[rgba(239,68,68,.08)]">' + CRM.icon("Trash2", "w-4 h-4") + "</button>" +
+            "</div>";
+        }).join("");
+        var timeline = E.card("Timeline", "Clock", ui.button(CRM.icon("Plus", "w-3.5 h-3.5 mr-1") + " Add step", { size: "sm", variant: "outline", attrs: "data-add-step" }),
+          '<div class="px-6 pb-2">' + CRM.billingActions.timeline({ steps: p.steps, graceDays: p.graceDays, autoSuspend: p.autoSuspend }) + "</div>" +
+          '<div class="mt-4 flex flex-col gap-3">' + stepRows +
+          (p.steps.length === 0 ? '<p class="m-0 text-[0.88rem] text-[var(--muted-foreground)]">No steps yet. Add at least one reminder.</p>' : "") + "</div>");
+
+        // After the due date
+        var after = E.card("After the due date", "ShieldAlert", "", '<div class="flex flex-col gap-4">' +
+          E.field({ label: "Grace period (days)", hint: "Days after the due date before suspension is considered. Customers keep full access during grace." },
+            '<input id="grace-days" type="number" min="0" max="30" class="' + cn(inputClass, "w-28") + '" value="' + p.graceDays + '" />') +
+          E.switchRow("autoSuspend", "Suspend automatically", p.autoSuspend ? "Customers are suspended when the grace period ends, without review." : "Off: customers wait in Collections › Ready to suspend for a person to decide (recommended).", p.autoSuspend) +
+          E.switchRow("skipPaused", "Skip paused customers", "Disputes and key accounts paused in Collections get no messages.", p.skipPaused) +
+          E.switchRow("skipPendingTransfers", "Skip customers with a pending bank transfer", "Don't chase someone whose transfer is still clearing.", p.skipPendingTransfers) +
+          "</div>");
+
+        // Aside
+        var preview = '<section class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">' +
+          '<div class="px-5 py-3 border-b border-[var(--border)] bg-[var(--background)] flex items-center justify-between">' +
+          '<span class="font-heading font-bold text-[0.9rem]">Message preview' + (selected ? " · " + esc(selected.type) : "") + "</span>" +
+          '<div class="flex gap-1" role="tablist">' + ["email", "sms"].map(function (ch) {
+            return '<button role="tab" data-channel="' + ch + '" aria-selected="' + (previewChannel === ch) + '" class="' + cn("px-2.5 py-1 rounded-full text-[0.75rem] font-semibold flex items-center gap-1", previewChannel === ch ? "bg-[var(--secondary)] text-[var(--secondary-foreground)]" : "text-[var(--muted-foreground)]") + '">' +
+              CRM.icon(ch === "email" ? "Mail" : "MessageSquare", "w-3 h-3") + (ch === "email" ? "Email" : "SMS") + "</button>";
+          }).join("") + "</div></div>" +
+          '<div class="p-5 text-[0.85rem] whitespace-pre-line leading-relaxed min-h-[140px]">' +
+          (tpl ? esc(B.renderTemplate(tpl.body, sample, { dueDate: dueDate, suspendDate: suspendDate })) : '<span class="text-[var(--muted-foreground)]">This step doesn’t send ' + (previewChannel === "email" ? "an email" : "an SMS") + ".</span>") + "</div>" +
+          (sample && tpl ? '<div class="px-5 pb-4 text-[0.75rem] text-[var(--muted-foreground)]">Shown with ' + esc(sample.company) + "’s details</div>" : "") +
+          "</section>";
+        var impact = '<section class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-5">' +
+          '<div class="font-heading font-bold text-[0.9rem] mb-3 flex items-center gap-2">' + CRM.icon("Users", "w-4 h-4 text-[var(--primary)]") + " Impact today</div>" +
+          '<dl class="grid grid-cols-[1fr_auto] gap-y-2 text-[0.85rem] m-0">' +
+          '<dt class="text-[var(--muted-foreground)]">Active customers covered</dt><dd class="m-0 font-semibold">' + covered.length + "</dd>" +
+          '<dt class="text-[var(--muted-foreground)]">In the dunning cycle now</dt><dd class="m-0 font-semibold">' + states.length + "</dd>" +
+          '<dt class="text-[var(--muted-foreground)]">' + (p.autoSuspend ? "Would be suspended tonight" : "Waiting for suspension review") + "</dt>" +
+          '<dd class="' + cn("m-0 font-semibold", readyToSuspend.length && "text-[var(--destructive)]") + '">' + readyToSuspend.length + "</dd></dl></section>";
+
+        out += '<div class="grid grid-cols-[1fr_380px] gap-6 items-start">' +
+          '<div class="flex flex-col gap-6 min-w-0">' + basics + timeline + after + "</div>" +
+          '<aside class="flex flex-col gap-4 sticky top-0">' + preview + impact + E.readiness(checks) + "</aside>" +
+          "</div>";
+
+        CRM.render(root, out);
+      }
+
+      /* ---------- state updates ---------- */
+      function set(k, val) { form.p = Object.assign({}, form.p, (function () { var o = {}; o[k] = val; return o; })()); render(); }
+      function setStep(sid, patch) { set("steps", form.p.steps.map(function (s) { return s.id === sid ? Object.assign({}, s, patch) : s; })); }
+      function tplId(channel, name) {
+        if (name === NONE) return undefined;
+        var t = M.useTemplates().find(function (x) { return x.channel === channel && x.name === name; });
+        return t ? t.id : undefined;
+      }
+
+      function commit(st, msg) {
+        var p = form.p;
+        var saved = Object.assign({}, p, { name: p.name.trim(), status: st, updatedAt: fmt.daysFromToday(0), updatedBy: fmt.CURRENT_USER });
+        B.upsertPolicy(saved);
+        CRM.toast.success(msg);
+        if (st === "Live") CRM.go("/crm/billing/dunning");
+        else if (v.isNew) {
+          // router.replace(`/crm/billing/dunning/${saved.id}`): new key -> fresh PolicyForm for the saved policy.
+          CRM.setParams({ id: saved.id, model: null, from: null });
+          setup();
+          render();
+        }
+      }
+
+      function askConfirm(kind) {
+        var p = form.p;
+        ui.confirm({
+          icon: "Rocket",
+          title: kind === "publish" ? "Publish “" + p.name + "”?" : "Update a live policy?",
+          description: "Reminders follow these rules from tonight's run.",
+          impact: [
+            v.covered.length + " active customers on " + p.billingModels.map(function (m) { return K.BILLING_MODEL_LABEL[m].toLowerCase(); }).join(", ") + " plans are covered",
+            v.states.length + " are in the dunning cycle right now",
+            p.autoSuspend ? v.readyToSuspend.length + " would be suspended automatically tonight" : v.readyToSuspend.length + " will wait in Collections for suspension review",
+          ],
+          confirmLabel: kind === "publish" ? "Publish policy" : "Save changes",
+        }).then(function (r) {
+          if (!r) return;
+          commit("Live", kind === "publish" ? "“" + form.p.name + "” is live" : "Policy updated");
+        });
+      }
+
+      root.addEventListener("input", function (e) {
+        if (!form) return;
+        var t = e.target;
+        if (t.id === "policy-name") return set("name", t.value);
+        if (t.id === "grace-days") return set("graceDays", Math.max(0, Math.min(30, Number(t.value))));
+        if (t.hasAttribute("data-offset")) {
+          var sid = t.getAttribute("data-offset");
+          var s = form.p.steps.find(function (x) { return x.id === sid; });
+          setStep(sid, { offsetDays: Math.sign(s.offsetDays || -1) * Math.abs(Number(t.value)) });
+        }
+      });
+      root.addEventListener("crm:select", function (e) {
+        var f = e.target.closest("[data-step-field]");
+        if (!f) return;
+        var sid = f.closest("[data-step]").getAttribute("data-step");
+        var s = form.p.steps.find(function (x) { return x.id === sid; });
+        var val = e.detail.value, kind = f.getAttribute("data-step-field");
+        if (kind === "side") setStep(sid, { offsetDays: (val === "before" ? -1 : 1) * Math.max(1, Math.abs(s.offsetDays)) });
+        else if (kind === "type") setStep(sid, { type: val });
+        else if (kind === "email") setStep(sid, { emailTemplate: tplId("email", val) });
+        else if (kind === "sms") setStep(sid, { smsTemplate: tplId("sms", val) });
+      });
+      root.addEventListener("click", function (e) {
+        if (!form) return;
+        var t;
+        if ((t = e.target.closest("[data-remove-step]"))) {
+          var rid = t.getAttribute("data-remove-step");
+          set("steps", form.p.steps.filter(function (x) { return x.id !== rid; }));
+          return;
+        }
+        if ((t = e.target.closest("[data-model]"))) {
+          var m = t.getAttribute("data-model"), on = form.p.billingModels.includes(m);
+          set("billingModels", on ? form.p.billingModels.filter(function (x) { return x !== m; }) : form.p.billingModels.concat([m]));
+          return;
+        }
+        if ((t = e.target.closest("[data-switch-row]"))) { var k = t.getAttribute("data-switch-row"); set(k, !form.p[k]); return; }
+        if ((t = e.target.closest("[data-channel]"))) { form.previewChannel = t.getAttribute("data-channel"); render(); return; }
+        if (e.target.closest("[data-add-step]")) {
+          var last = v.sorted.length ? v.sorted[v.sorted.length - 1].offsetDays : -10;
+          var step = { id: "s" + Date.now(), offsetDays: last + 3, type: last + 3 > 0 ? "Final notice" : "Warning", emailTemplate: "em-warning", smsTemplate: "sms-broadcast" };
+          form.previewStep = step.id;
+          set("steps", form.p.steps.concat([step]));
+          return;
+        }
+        if (e.target.closest("[data-test-send]")) { CRM.toast.success("Test " + (form.previewChannel === "email" ? "email" : "SMS") + " sent to you"); return; }
+        if (e.target.closest("[data-save-draft]")) { commit("Draft", "Draft saved"); return; }
+        if (e.target.closest("[data-publish]")) { askConfirm("publish"); return; }
+        if (e.target.closest("[data-save-live]")) { askConfirm("save-live"); return; }
+        if ((t = e.target.closest("[data-step]"))) {
+          var sid = t.getAttribute("data-step");
+          if (form.previewStep !== sid) {
+            form.previewStep = sid;
+            // Keep an open dropdown open: only repaint when the click wasn't on a select trigger.
+            if (e.target.closest("[data-select]")) { setTimeout(function () { if (!document.querySelector("[data-select-list]")) render(); }); }
+            else render();
+          }
+        }
+      });
+      // Repaint after a select closes without a pick, so the highlighted step follows the click.
+      document.addEventListener("mousedown", function (e) {
+        if (!form || e.target.closest("[data-select]")) return;
+        if (root.querySelector('[data-step] [data-select-list]')) return;
+      });
+
+      setup();
+      CRM.watch([B.policiesStore, C.customersStore, B.pausesStore, M.templatesStore], render);
+    });
+  </script>
+</body>
+</html>

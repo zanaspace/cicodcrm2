@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Business Sectors · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/cicod-app-tokens.css" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/editor.js"></script>
+  <script src="../assets/js/shared/settings-shared.js"></script>
+</head>
+<!-- Legacy flow restored: /crm/business-sector, its own flat Settings > Business Setup page
+     (previously merged into the "Reference data" hub's Sectors & business types tab, src/app/crm/settings/components/ReferenceView.tsx).
+     Business types now live on their own page (Business Types), linked via "Manage business types" -
+     matching the legacy IA where the two were "on two separate pages". -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/settings/business-sectors">
+  <div id="page" class="max-w-[1200px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, ui = CRM.ui, cn = CRM.cn, T = ui.T, raw = CRM.raw, icon = CRM.icon, esc = CRM.esc;
+      var S = CRM.settingsShared, inputClass = CRM.editor.inputClass;
+      var ST = CRM.lib("mock/settings"), C = CRM.lib("mock/customers");
+      var toast = CRM.toast;
+
+      var state = { query: "", add: { v: "", err: "" } };
+
+      var nameError = function (v) { return !v ? "Enter a name" : ST.sectorsStore.get().some(function (s) { return ST.sameName(s.name, v); }) ? "A sector with this name exists" : ""; };
+
+      function pending(p) {
+        ui.confirm({ tone: p.danger ? "danger" : "primary", icon: "PowerOff", title: p.title, description: esc(p.description), impact: p.impact, confirmLabel: p.label || "Confirm" })
+          .then(function (r) { if (r) p.run(); });
+      }
+      function openRename(title, initial, validate, onSave) {
+        var v = initial;
+        var m = ui.modal({ title: title });
+        var err = function () { return v.trim() === initial ? "" : validate(v.trim()); };
+        var paint = function () {
+          var e = err();
+          m.setBody(html`<label class="flex flex-col gap-1.5">
+            <span class="text-[0.85rem] font-bold">Name</span>
+            <input id="rename-input" aria-label="Name" class="${inputClass}" value="${v}" />
+            ${e ? html`<span class="text-[0.78rem] text-[var(--destructive)]">${e}</span>` : html`<span class="text-[0.78rem] text-[var(--muted-foreground)]">Customers that use the old name are updated too.</span>`}
+          </label>`);
+          m.setFooter(ui.button("Cancel", { variant: "outline", attrs: "data-cancel" }) +
+            ui.button("Save name", { disabled: !v.trim() || v.trim() === initial || !!e, attrs: "data-save" }));
+        };
+        paint();
+        var inp = m.body.querySelector("#rename-input");
+        inp.focus();
+        m.body.addEventListener("input", function (ev) { if (ev.target.id === "rename-input") { v = ev.target.value; paint(); } });
+        m.footer.addEventListener("click", function (ev) {
+          if (ev.target.closest("[data-cancel]")) m.close();
+          var b = ev.target.closest("[data-save]");
+          if (b && !b.disabled) { onSave(v.trim()); m.close(); }
+        });
+      }
+
+      var rowActions = {};
+      function render() {
+        var sectors = ST.sectorsStore.get(), customers = C.customersStore.get();
+        var q = state.query.trim().toLowerCase();
+        var list = sectors.filter(function (s) { return !q || s.name.toLowerCase().indexOf(q) >= 0; });
+        rowActions = {};
+
+        var rows = list.length === 0
+          ? '<tr class="' + cn(T.tr, "hover:bg-transparent") + '"><td colspan="5" class="' + cn(T.td, "py-16 text-center text-[0.88rem] text-[var(--muted-foreground)]") + '">No business sectors found.</td></tr>'
+          : list.map(function (s) {
+              var activeTypes = s.types.filter(function (t) { return t.active; }).length;
+              var n = ST.customersInSector(customers, s.name);
+              var toggle = function () {
+                if (s.active && n > 0) {
+                  pending({ title: "Turn off " + s.name + "?", description: "New customers, leads and partners can no longer choose it.", impact: [n + " customer" + (n === 1 ? " keeps" : "s keep") + " this sector on their record"], label: "Turn off", danger: true, run: function () { ST.setSectorActive(s.id, false); toast.success(s.name + " turned off"); } });
+                } else { ST.setSectorActive(s.id, !s.active); toast.success(s.name + " turned " + (s.active ? "off" : "on")); }
+              };
+              rowActions[s.id] = [
+                { label: "Manage business types", icon: "ArrowRight", onSelect: function () { CRM.go("/crm/settings/business-types?sector=" + s.id); } },
+                { label: "Rename", icon: "Pencil", onSelect: function () { openRename("Rename sector", s.name, nameError, function (v) { ST.renameSector(s.id, v); toast.success("Renamed to " + v); }); } },
+                { label: s.active ? "Turn off" : "Turn on", icon: s.active ? "PowerOff" : "Power", danger: s.active, onSelect: toggle },
+              ];
+              return '<tr class="' + T.tr + '">' +
+                ui.td('<span class="' + cn("font-semibold", !s.active && "text-[var(--muted-foreground)]") + '">' + esc(s.name) + "</span>" + (!s.active ? " " + ui.badge("Off", "muted") : "")) +
+                ui.td('<a href="' + CRM.href("/crm/settings/business-types?sector=" + s.id) + '" class="text-[var(--primary)] hover:underline">' + activeTypes + " business type" + (activeTypes === 1 ? "" : "s") + "</a>") +
+                ui.td(String(n), "text-[0.88rem]") +
+                ui.td(ui.statusBadge(s.active ? "Active" : "Draft", s.active ? "On" : "Off")) +
+                ui.actionsTd(ui.rowActionsTrigger('data-ra="' + esc(s.id) + '"', "Actions for " + s.name)) + "</tr>";
+            }).join("");
+
+        var out = ui.pageHeader("Business Sectors", esc("The sectors customers, leads and partners are grouped by. Manage their business types on their own page.")) +
+          '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm flex flex-col">' +
+          '<div class="p-4 border-b border-[var(--border)]">' + S.searchBox({ id: "sec-search", label: "Find a sector", value: state.query, placeholder: "e.g. Pharmacy", width: "w-[320px]" }) + "</div>" +
+          '<div class="w-full overflow-x-auto"><div class="' + T.wrap + '"><table class="' + cn(T.table, "min-w-full border-none shadow-none rounded-none") + '">' +
+          '<thead class="' + T.thead + '"><tr class="' + cn(T.tr, "hover:bg-transparent") + '">' + ui.th("Sector") + ui.th("Business Types") + ui.th("Customers") + ui.th("Status") + ui.actionsTh() + "</tr></thead>" +
+          '<tbody class="' + T.tbody + '">' + rows + "</tbody></table></div></div>" +
+          '<div class="p-4 border-t border-[var(--border)] bg-[var(--background)] rounded-b-xl max-w-sm flex flex-col gap-1">' +
+          '<div class="flex gap-2"><input aria-label="New sector" id="sec-add" value="' + esc(state.add.v) + '" placeholder="Add a business sector" class="flex-1 min-w-0 h-10 px-3 rounded-md border-[1.5px] border-[var(--input)] bg-[var(--background)] text-[0.9rem] focus:outline-none focus:border-[var(--ring)]" />' +
+          ui.button(" Add", { variant: "outline", icon: "Plus", iconCls: "w-4 h-4 mr-1", disabled: !state.add.v.trim(), attrs: "data-add-btn" }) + "</div>" +
+          (state.add.err ? '<span class="text-[0.78rem] text-[var(--destructive)]">' + esc(state.add.err) + "</span>" : "") +
+          "</div></div>";
+        CRM.render(root, out);
+      }
+
+      function submitAdd() {
+        var e = nameError(state.add.v.trim());
+        if (e) { state.add.err = e; render(); return; }
+        var v = state.add.v.trim();
+        state.add = { v: "", err: "" };
+        var s = ST.addSector(v);
+        toast.success(v + " added. Add its business types next.");
+        CRM.go("/crm/settings/business-types?sector=" + s.id);
+      }
+
+      root.addEventListener("input", function (e) {
+        if (e.target.id === "sec-search") { state.query = e.target.value; render(); }
+        else if (e.target.id === "sec-add") { state.add.v = e.target.value; state.add.err = ""; render(); }
+      });
+      root.addEventListener("keydown", function (e) {
+        if (e.target.id === "sec-add" && e.key === "Enter") { e.preventDefault(); submitAdd(); }
+      });
+      root.addEventListener("click", function (e) {
+        var t;
+        if (e.target.closest("[data-add-btn]")) { submitAdd(); return; }
+        if ((t = e.target.closest("[data-ra]"))) { ui.rowActions(t, rowActions[t.getAttribute("data-ra")] || []); return; }
+        if (e.target.closest("[data-stop]")) return;
+      });
+
+      CRM.watch([ST.sectorsStore, C.customersStore], render);
+    });
+  </script>
+</body>
+</html>

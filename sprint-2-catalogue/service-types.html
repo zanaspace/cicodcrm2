@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Service Types · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/cicod-app-tokens.css" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/product-management-data.js"></script>
+</head>
+<!-- Next.js: src/app/crm/service-type/page.tsx + src/app/crm/service-type/components/ServiceTypeModal.tsx  (route "/crm/service-type")
+     Top-level Service Configuration, matching the legacy IA; create/edit moved to a separate full page (service-type-editor.html). -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/service-type">
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, ui = CRM.ui, cn = CRM.cn, T = ui.T, raw = CRM.raw, icon = CRM.icon, PM = CRM.pm;
+
+      var CURRENT_USER = "Adeola Adesina";
+      var STATUS_OPTIONS = ["Active", "Inactive"];
+      var ALL_COLUMNS = [
+        { id: "name", label: "Service Type Name" },
+        { id: "description", label: "Description" },
+        { id: "key", label: "Service Key" },
+        { id: "status", label: "Status" },
+        { id: "createdBy", label: "Created By" },
+        { id: "createdTime", label: "Created Time" },
+        { id: "updatedBy", label: "Updated By" },
+        { id: "updatedTime", label: "Updated Time" },
+      ];
+
+      function formatNow(d) { return PM.formatNow(d); }
+
+      var state = {
+        services: PM.useServiceTypes().slice(),
+        isLoading: true,
+        searchQuery: "",
+        debouncedQuery: "",
+        statusFilter: "All",
+        activeColumns: ["name", "description", "key", "status", "createdBy", "updatedTime"],
+        pageSize: 10,
+        page: 1,
+      };
+
+      function filtered() {
+        var q = state.debouncedQuery.trim().toLowerCase();
+        return state.services.filter(function (s) {
+          var matchesSearch = !q || s.name.toLowerCase().includes(q) || s.key.toLowerCase().includes(q) || s.description.toLowerCase().includes(q);
+          var matchesStatus = state.statusFilter === "All" || s.status === state.statusFilter;
+          return matchesSearch && matchesStatus;
+        });
+      }
+      function pageNumbers(totalPages, currentPage) {
+        var out = [];
+        if (totalPages <= 7) { for (var i = 1; i <= totalPages; i++) out.push(i); return out; }
+        var sorted = [1, totalPages, currentPage - 1, currentPage, currentPage + 1]
+          .filter(function (n, i, a) { return n >= 1 && n <= totalPages && a.indexOf(n) === i; }).sort(function (a, b) { return a - b; });
+        sorted.forEach(function (n, i) { if (i > 0 && n - sorted[i - 1] > 1) out.push("..."); out.push(n); });
+        return out;
+      }
+
+      /* ---------- Static frame: header + filters (re-rendered parts live in #svc-body) ---------- */
+      CRM.render(root, html`
+        <div class="flex items-center justify-between mb-8">
+          <div>
+            <h1 class="text-3xl font-heading font-extrabold text-[var(--foreground)] tracking-tight">Service Types</h1>
+            <p class="text-[var(--muted-foreground)] mt-1">Define and manage the services offered across CICOD products.</p>
+          </div>
+          <div class="flex items-center gap-3">
+            ${raw(ui.button("Export", { variant: "outline", icon: "Download", attrs: 'data-export' }))}
+            ${raw(ui.button("New Service Type", { variant: "default", icon: "Plus", attrs: 'data-create' }))}
+          </div>
+        </div>
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm flex flex-col">
+          <div class="p-6 flex items-end justify-between border-b border-[var(--border)] bg-[var(--card)] rounded-t-xl">
+            <div class="flex items-center gap-6">
+              <div class="flex flex-col gap-1.5">
+                <label for="svc-search" class="text-[0.85rem] font-bold text-[var(--foreground)]">Global Search</label>
+                <div class="relative w-[320px]">
+                  ${raw(icon("Search", "absolute left-3 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-[var(--muted-foreground)]"))}
+                  <input id="svc-search" type="text" placeholder="Search by name, key, description..."
+                    class="w-full h-[2.8rem] pl-10 pr-4 rounded-[8px] border-[1.5px] border-[var(--input)] bg-[var(--card)] text-[var(--foreground)] text-[0.95rem] focus:outline-none focus:border-[var(--ring)] transition-colors" />
+                </div>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              ${raw(ui.select({ value: state.statusFilter, options: ["All"].concat(STATUS_OPTIONS), cls: "w-[130px] h-[2.8rem]", attrs: "data-status-filter" }))}
+              <div class="w-px h-8 bg-[var(--border)] mx-2"></div>
+              ${raw(ui.columnToggleButton("data-col-toggle"))}
+            </div>
+          </div>
+          <div id="svc-body"></div>
+        </div>`);
+      var bodyEl = CRM.$("#svc-body", root);
+
+      function render() {
+        var list = filtered();
+        var totalPages = Math.max(1, Math.ceil(list.length / state.pageSize));
+        var currentPage = Math.min(state.page, totalPages);
+        var startIdx = (currentPage - 1) * state.pageSize;
+        var pageRows = list.slice(startIdx, startIdx + state.pageSize);
+        var cols = state.activeColumns;
+        var has = function (id) { return cols.indexOf(id) >= 0; };
+
+        CRM.$("[data-export]", root).disabled = list.length === 0;
+
+        if (state.isLoading) {
+          CRM.render(bodyEl, '<div class="w-full p-6 space-y-4"><div class="skeleton h-12 w-full rounded-md"></div>' +
+            [0, 1, 2, 3].map(function () { return '<div class="skeleton h-16 w-full rounded-md"></div>'; }).join("") + "</div>");
+          return;
+        }
+
+        var rows;
+        if (pageRows.length === 0) {
+          rows = html`<tr class="${cn(T.tr, "hover:bg-transparent")}"><td colspan="${cols.length + 1}" class="${cn(T.td, "py-16")}">
+            <div class="flex flex-col items-center justify-center text-center">
+              <div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center mb-3">${raw(icon("Wrench", "w-5 h-5 text-[var(--primary)]"))}</div>
+              <p class="font-semibold text-[var(--foreground)]">No service types found</p>
+              <p class="text-[0.85rem] text-[var(--muted-foreground)] mt-1">${state.services.length === 0 ? "Create your first service type to get started." : "Try adjusting your search or status filter."}</p>
+            </div></td></tr>`;
+        } else {
+          rows = pageRows.map(function (s) {
+            return html`<tr data-row="${s.id}" class="${cn(T.tr, "cursor-pointer")}">
+              ${has("name") ? html`<td class="${cn(T.td, "font-semibold text-[var(--foreground)] whitespace-nowrap")}"><button type="button" class="font-mono text-[0.88rem] hover:text-[var(--primary)] hover:underline transition-colors">${s.name}</button></td>` : ""}
+              ${has("description") ? html`<td class="${cn(T.td, "text-[0.85rem] text-[var(--muted-foreground)] max-w-[340px]")}"><span class="line-clamp-2" title="${s.description}">${s.description || "—"}</span></td>` : ""}
+              ${has("key") ? html`<td class="${T.td}"><span class="font-mono text-[0.8rem] px-2 py-0.5 rounded bg-[var(--muted)] text-[var(--foreground)]">${s.key}</span></td>` : ""}
+              ${has("status") ? html`<td class="${T.td}">${raw(ui.statusBadge(s.status))}</td>` : ""}
+              ${has("createdBy") ? html`<td class="${cn(T.td, "text-[var(--foreground)] font-medium whitespace-nowrap")}">${s.createdBy}</td>` : ""}
+              ${has("createdTime") ? html`<td class="${cn(T.td, "text-[0.85rem] text-[var(--muted-foreground)] whitespace-nowrap")}">${s.createdTime}</td>` : ""}
+              ${has("updatedBy") ? html`<td class="${cn(T.td, "text-[var(--foreground)] font-medium whitespace-nowrap")}">${s.updatedBy}</td>` : ""}
+              ${has("updatedTime") ? html`<td class="${cn(T.td, "text-[0.85rem] text-[var(--muted-foreground)] whitespace-nowrap")}">${s.updatedTime}</td>` : ""}
+              ${raw(ui.actionsTd(ui.rowActionsTrigger('data-row-actions="' + CRM.esc(s.id) + '"', "Actions for " + s.name)))}
+            </tr>`;
+          });
+        }
+
+        var nums = pageNumbers(totalPages, currentPage);
+        CRM.render(bodyEl, html`
+          <div class="w-full overflow-x-auto">
+            <div class="${T.wrap}"><table class="${cn(T.table, "min-w-full border-none shadow-none rounded-none")}">
+              <thead class="${T.thead}"><tr class="${cn(T.tr, "hover:bg-transparent")}">
+                ${ALL_COLUMNS.filter(function (c) { return has(c.id); }).map(function (c) { return raw(ui.th(CRM.esc(c.label), "whitespace-nowrap")); })}
+                ${raw(ui.actionsTh())}
+              </tr></thead>
+              <tbody class="${T.tbody}">${rows}</tbody>
+            </table></div>
+          </div>
+          <div class="p-4 border-t border-[var(--border)] bg-[var(--card)] rounded-b-xl flex items-center justify-between gap-4">
+            <div class="flex items-center gap-4">
+              <span class="text-[0.85rem] text-[var(--muted-foreground)]">${list.length === 0 ? "No results" : "Showing " + (startIdx + 1) + " to " + Math.min(startIdx + state.pageSize, list.length) + " of " + list.length + " results"}</span>
+              <div class="flex items-center gap-2">
+                <span class="text-[0.8rem] text-[var(--muted-foreground)]">Rows per page</span>
+                ${raw(ui.select({ value: String(state.pageSize), options: ["5", "10", "25", "50"], cls: "w-[76px] [&>div:first-child]:h-8 [&>div:first-child]:px-3", attrs: "data-page-size" }))}
+              </div>
+            </div>
+            <div class="flex items-center gap-1">
+              <button type="button" data-page-go="${currentPage - 1}" class="${ui.btnClass("ghost", "sm", "h-8 px-2 text-[var(--foreground)] font-medium hover:text-[var(--primary)]")}"${raw(currentPage === 1 ? " disabled" : "")}>${raw(icon("ChevronLeft", "w-4 h-4 mr-1"))} Prev</button>
+              ${nums.map(function (n) {
+                if (n === "...") return raw('<span class="w-8 flex items-center justify-center text-[var(--muted-foreground)]">...</span>');
+                var on = n === currentPage;
+                return html`<button type="button" data-page-go="${n}" class="${ui.btnClass(on ? "outline" : "ghost", "sm", on ? "h-8 w-8 p-0 border-[var(--border)] bg-[var(--card)] text-[var(--primary)] font-bold shadow-sm" : "h-8 w-8 p-0 text-[var(--foreground)] font-medium")}">${n}</button>`;
+              })}
+              <button type="button" data-page-go="${currentPage + 1}" class="${ui.btnClass("ghost", "sm", "h-8 px-2 text-[var(--foreground)] font-medium hover:text-[var(--primary)]")}"${raw(currentPage === totalPages ? " disabled" : "")}>Next ${raw(icon("ChevronRight", "w-4 h-4 ml-1"))}</button>
+            </div>
+          </div>`);
+      }
+
+      /* ---------- Debounced search (same timing as the TSX effect) ---------- */
+      var debounceTimer = null;
+      function scheduleDebounce() {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(function () {
+          if (state.debouncedQuery !== state.searchQuery) state.page = 1;
+          state.debouncedQuery = state.searchQuery;
+          state.isLoading = false;
+          render();
+        }, 250);
+      }
+
+      /* ---------- Mutations ---------- */
+      function updateService(id, patch) {
+        var full = Object.assign({}, patch, { updatedBy: CURRENT_USER, updatedTime: formatNow() });
+        state.services = state.services.map(function (s) { return s.id === id ? Object.assign({}, s, full) : s; });
+        PM.serviceTypesStore.set(function (prev) { return prev.map(function (s) { return s.id === id ? Object.assign({}, s, full) : s; }); });
+      }
+      function changeStatus(s, status) {
+        if (status === s.status) return;
+        updateService(s.id, { status: status });
+        CRM.toast.success(s.name + " is now " + status.toLowerCase());
+        render();
+      }
+      function handleExport() {
+        var list = filtered();
+        var cols = ALL_COLUMNS.filter(function (c) { return state.activeColumns.indexOf(c.id) >= 0; });
+        var esc = function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; };
+        var csv = [cols.map(function (c) { return esc(c.label); }).join(",")].concat(
+          list.map(function (s) { return cols.map(function (c) { return esc(s[c.id]); }).join(","); })).join("\n");
+        var url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+        var a = document.createElement("a");
+        a.href = url; a.download = "service-types.csv"; a.click();
+        URL.revokeObjectURL(url);
+        CRM.toast.success("Exported " + list.length + " service type" + (list.length === 1 ? "" : "s"));
+      }
+
+      /* ---------- Delete confirmation ---------- */
+      function openDelete(s) {
+        var isDeleting = false;
+        var m = ui.modal({
+          title: "Delete Service Type",
+          onBeforeClose: function () { return !isDeleting; },
+          body: html`<p class="text-[0.92rem] text-[var(--foreground)]">Are you sure you want to delete <span class="font-mono font-semibold">${s.name}</span>?</p>
+            <p class="text-[0.85rem] text-[var(--muted-foreground)] mt-2">Products and offers linked to this service may stop working. This action cannot be undone.</p>`.toString(),
+        });
+        var footer = function () {
+          return ui.button("Cancel", { variant: "outline", disabled: isDeleting, attrs: "data-cancel" }) +
+            ui.button(isDeleting ? icon("Loader2", "w-4 h-4 mr-2 animate-spin") + " Deleting..." : "Delete", { variant: "destructive", disabled: isDeleting, cls: "min-w-[110px]", attrs: "data-ok" });
+        };
+        m.setFooter(footer());
+        m.footer.addEventListener("click", function (e) {
+          if (e.target.closest("[data-cancel]")) m.close();
+          if (e.target.closest("[data-ok]")) {
+            isDeleting = true;
+            m.setFooter(footer());
+            setTimeout(function () {
+              state.services = state.services.filter(function (x) { return x.id !== s.id; });
+              PM.serviceTypesStore.set(function (prev) { return prev.filter(function (x) { return x.id !== s.id; }); });
+              CRM.toast.success(s.name + " deleted");
+              isDeleting = false;
+              m.close();
+              render();
+            }, 1200);
+          }
+        });
+      }
+
+      /* ---------- Status change confirmation ---------- */
+      function openToggle(s) {
+        var on = s.status === "Active";
+        ui.confirm({
+          tone: on ? "danger" : "primary",
+          title: on ? "Deactivate " + s.name + "?" : "Activate " + s.name + "?",
+          description: on ? "Products that use this service can no longer be sold. Existing customers are not affected." : "Products that use this service can be sold again.",
+          confirmLabel: on ? "Deactivate" : "Activate",
+        }).then(function (r) {
+          if (!r) return;
+          var cur = state.services.find(function (x) { return x.id === s.id; }) || s;
+          changeStatus(cur, cur.status === "Active" ? "Inactive" : "Active");
+        });
+      }
+
+      /* ---------- Events ---------- */
+      var byId = function (id) { return state.services.find(function (s) { return s.id === id; }); };
+      root.addEventListener("input", function (e) {
+        if (e.target.id !== "svc-search") return;
+        state.searchQuery = e.target.value;
+        scheduleDebounce();
+      });
+      root.addEventListener("crm:select", function (e) {
+        if (e.target.closest("[data-status-filter]")) {
+          state.statusFilter = e.detail.value; state.page = 1;
+          scheduleDebounce();
+          render();
+        } else if (e.target.closest("[data-page-size]")) {
+          state.pageSize = Number(e.detail.value); state.page = 1;
+          render();
+        }
+      });
+      root.addEventListener("click", function (e) {
+        var t;
+        if (e.target.closest("[data-export]")) { handleExport(); return; }
+        if (e.target.closest("[data-create]")) { CRM.go("/crm/service-type/new"); return; }
+        if ((t = e.target.closest("[data-col-toggle]"))) {
+          ui.columnToggle(t, ALL_COLUMNS, state.activeColumns, function (next) { state.activeColumns = next; render(); });
+          return;
+        }
+        if ((t = e.target.closest("[data-page-go]"))) { if (!t.disabled) { state.page = Number(t.getAttribute("data-page-go")); render(); } return; }
+        if ((t = e.target.closest("[data-row-actions]"))) {
+          var s = byId(t.getAttribute("data-row-actions"));
+          ui.rowActions(t, [
+            { label: "Open", icon: "Eye", onSelect: function () { CRM.go("/crm/service-type/" + s.id); } },
+            { label: s.status === "Active" ? "Deactivate" : "Activate", icon: "Power", onSelect: function () { openToggle(s); } },
+            { label: "Delete", icon: "Trash2", danger: true, onSelect: function () { openDelete(s); } },
+          ]);
+          return;
+        }
+        if (e.target.closest("[data-stop]")) return;
+        if ((t = e.target.closest("tr[data-row]"))) CRM.go("/crm/service-type/" + t.getAttribute("data-row"));
+      });
+
+      render();
+      scheduleDebounce();
+    });
+  </script>
+</body>
+</html>

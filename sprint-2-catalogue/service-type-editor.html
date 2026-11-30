@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Service Type · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/editor.js"></script>
+  <script src="../assets/js/shared/product-management-data.js"></script>
+</head>
+<!-- Restored legacy flow: src/app/crm/service-type/components/ServiceTypeModal.tsx, now a separate full page
+     (route "/crm/service-type/[id]"; id may be "new"), matching legacy's Create Service Type / Update Service Type pages. -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/service-type/[id]">
+  <div id="page"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, ui = CRM.ui, raw = CRM.raw, E = CRM.editor, PM = CRM.pm;
+      var inputClass = E.inputClass;
+
+      var id, isNew, s;
+
+      function findOriginal() {
+        return isNew ? undefined : PM.useServiceTypes().filter(function (x) { return x.id === id; })[0];
+      }
+      function mount() {
+        id = CRM.routeParams.id || "";
+        isNew = id === "new";
+        var original = findOriginal();
+        s = { svc: original ? Object.assign({}, original) : { name: "", key: "", description: "" }, errors: {}, autoFocus: isNew };
+      }
+      function set(k, v) {
+        s.svc = Object.assign({}, s.svc); s.svc[k] = v;
+        s.errors = Object.assign({}, s.errors); s.errors[k] = "";
+        render();
+      }
+      function validate() {
+        var v = s.svc, e = {};
+        var others = PM.useServiceTypes().filter(function (x) { return x.id !== id; });
+        if (!v.name.trim()) e.name = "Service type name is required";
+        else if (others.some(function (x) { return x.name.toLowerCase() === v.name.trim().toLowerCase(); })) e.name = "A service type with this name already exists";
+        if (!v.description.trim()) e.description = "Description is required";
+        if (!v.key) e.key = "Please select a service key";
+        else if (others.some(function (x) { return x.key === v.key; })) e.key = "This key is already assigned to another service type";
+        s.errors = e;
+        render();
+        return Object.keys(e).length === 0;
+      }
+      function save() {
+        if (!validate()) return;
+        var v = s.svc, clean = { name: v.name.trim(), key: v.key, description: v.description.trim() };
+        if (isNew) {
+          var row = Object.assign({ id: "svc-" + Date.now() }, clean, { createdBy: CRM.fmt.CURRENT_USER, createdTime: PM.formatNow(), updatedBy: CRM.fmt.CURRENT_USER, updatedTime: PM.formatNow(), status: "Active" });
+          PM.serviceTypesStore.set(function (prev) { return [row].concat(prev); });
+          CRM.toast.success("Service type created successfully!");
+          CRM.setParams({ id: row.id });
+          mount();
+          render();
+        } else {
+          PM.updateServiceType(id, clean);
+          CRM.toast.success("Service type updated successfully!");
+          mount();
+          render();
+        }
+      }
+
+      function notFound() {
+        return html`<div class="flex flex-col items-center justify-center text-center gap-3 py-24 border border-dashed border-[var(--border)] rounded-xl bg-[var(--card)]">
+          <div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center">${raw(CRM.icon("SearchX", "w-5 h-5 text-[var(--primary)]"))}</div>
+          <p class="font-heading font-bold text-[1.1rem] m-0">No service type with id "${id}"</p>
+          <a href="${CRM.href("/crm/service-type")}">${raw(ui.button("Back to Service Types", { variant: "outline" }))}</a>
+        </div>`;
+      }
+
+      function render() {
+        if (!isNew && !findOriginal()) { CRM.render(root, notFound()); return; }
+        var v = s.svc, e = s.errors;
+        var out = html`<div class="max-w-[900px] w-full mx-auto flex flex-col gap-6">
+          <div class="min-w-0">
+            <a href="${CRM.href("/crm/service-type")}" class="inline-flex items-center gap-1.5 text-[0.85rem] font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)] mb-2">
+              ${raw(CRM.icon("ArrowLeft", "w-4 h-4"))} Service Types
+            </a>
+            <h1 class="text-2xl font-heading font-extrabold m-0 flex items-center gap-3">
+              ${isNew ? "New service type" : v.name}
+              ${!isNew ? raw(ui.statusBadge(v.status)) : ""}
+            </h1>
+          </div>
+
+          ${raw(E.card(isNew ? "Create Service Type" : "Update Service Type", "Wrench", "", html`<div class="flex flex-col gap-5 max-w-lg">
+            ${raw(E.field({ label: "Service Type Name", required: true, error: e.name },
+              '<input id="svc-name" class="' + CRM.cn(inputClass, "font-mono") + '" value="' + CRM.esc(v.name) + '" placeholder="e.g. UCG_SERVICE" />'))}
+            ${raw(E.field({ label: "Description", required: true, error: e.description },
+              '<textarea id="svc-desc" rows="4" class="' + inputClass + ' h-auto py-2 resize-none" placeholder="Briefly describe what this service is for...">' + CRM.esc(v.description) + "</textarea>"))}
+            ${raw(E.field({ label: "Service Key", required: true, error: e.key },
+              ui.select({ options: ["Select a service key"].concat(PM.SERVICE_KEYS), value: v.key || "Select a service key", attrs: "data-service-key" })))}
+          </div>`.s))}
+
+          <div class="flex justify-end gap-3">
+            ${raw(ui.button("Cancel", { variant: "outline", attrs: 'data-act="cancel"' }))}
+            ${raw(ui.button(isNew ? "Save" : "Update", { icon: "Save", attrs: 'data-act="save"' }))}
+          </div>
+        </div>`;
+        CRM.render(root, out);
+        if (s.autoFocus) { s.autoFocus = false; var n = CRM.$("#svc-name", root); if (n) n.focus(); }
+      }
+
+      root.addEventListener("input", function (e) {
+        var t = e.target;
+        if (t.id === "svc-name") {
+          var name = t.value.toUpperCase().replace(/\s+/g, "_");
+          set("name", name);
+        } else if (t.id === "svc-desc") {
+          // Not routed through set()/render() so typing doesn't lose the textarea's cursor position.
+          s.svc.description = t.value;
+          s.errors.description = "";
+        }
+      });
+      root.addEventListener("crm:select", function (e) {
+        if (e.target.closest("[data-service-key]")) {
+          set("key", e.detail.value === "Select a service key" ? "" : e.detail.value);
+        }
+      });
+      root.addEventListener("click", function (e) {
+        if (e.target.closest('[data-act="cancel"]')) CRM.go("/crm/service-type");
+        else if (e.target.closest('[data-act="save"]')) save();
+      });
+
+      mount();
+      CRM.watch([PM.serviceTypesStore], render);
+    });
+  </script>
+</body>
+</html>

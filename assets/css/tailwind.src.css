@@ -1,0 +1,310 @@
+/* Source for assets/css/app.css. Same as "Cicod CRM/src/app/globals.css"; only the
+   @import/@source lines and the font variables (next/font in the app) are added.
+   Rebuild: node _build/build-css.mjs */
+@import "tailwindcss";
+@source "../../**/*.html";
+@source "../js/**/*.js";
+@source not "../../_build";
+
+/* next/font: Inter -> --font-sans, Sora -> --font-heading (set on <body class="font-vars">) */
+.font-vars {
+  --font-sans: "Inter", "Inter Fallback";
+  --font-heading: "Sora", "Sora Fallback";
+}
+
+@theme {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-brand: var(--brand);
+  --color-brand-deep: var(--brand-deep);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar-background);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-caption: var(--sidebar-caption);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  
+  --radius: var(--radius);
+  --font-sans: var(--font-sans);
+  --font-heading: var(--font-heading);
+}
+
+@layer base {
+  :root {
+    /* Brand accent — AMBER. Strictly 5 touchpoints: logo mark, active-nav dot,
+       rail "current app" indicator, Pending status pill, and text selection. */
+    --brand: #F2A93B;
+    --brand-deep: #D98A15;
+
+    /* Primary interactive = NAVY INK (#0C1A2E). Buttons, active states, links */
+    --primary: #0C1A2E;
+    --primary-foreground: #FFFFFF;
+    --primary-hover: #1C3252;
+    --navy: #0C1A2E;
+    --accent: #F3F5F8;
+    --accent-h: #E6E8EC;
+    --accent-soft: rgba(12, 26, 46, 0.055);
+    --accent-foreground: #0C1A2E;
+
+    /* Surfaces (light) — clean white on cool canvas */
+    --background: #F6F7F9;
+    --bg: #F6F7F9;
+    --foreground: #0C1A2E;
+    --text: #0C1A2E;
+    --text-soft: #55617A;
+    --text-mute: #8A94A6;
+
+    --card: #FFFFFF;
+    --card-foreground: #0C1A2E;
+    --surface: #FFFFFF;
+    --surface-2: #FBFCFE;
+
+    --popover: #FFFFFF;
+    --popover-foreground: #0C1A2E;
+
+    --secondary: #F0F2F5;
+    --secondary-foreground: #0C1A2E;
+
+    --muted: #E6E8EC;
+    --muted-foreground: #55617A;
+
+    /* Status semantic pill system */
+    --ok: #0E9F6E;
+    --ok-s: rgba(14, 159, 110, 0.12);
+    --success: #0E9F6E;
+
+    --info: #3B82F6;
+    --info-s: rgba(59, 130, 246, 0.12);
+
+    --pick: #8B5CF6;
+    --pick-s: rgba(139, 92, 246, 0.12);
+
+    --warn: #D98A15;
+    --warn-s: rgba(242, 169, 59, 0.15);
+    --warning: #D98A15;
+
+    --bad: #F43F5E;
+    --bad-s: rgba(244, 63, 94, 0.12);
+    --destructive: #F43F5E;
+    --destructive-foreground: #FFFFFF;
+
+    --bar: #CBD4E0;
+
+    /* Borders & Inputs */
+    --border: #E6E8EC;
+    --line: #E6E8EC;
+    --line-2: #EFF1F4;
+    --input: #D3D9E2;
+    --ring: #0C1A2E;
+
+    /* Sidebar / Nav (Pure white base, per 1Gov ECMS) */
+    --sidebar-background: #FFFFFF;
+    --sidebar: #FFFFFF;
+    --sidebar-foreground: #56617A;
+    --sb-text: #56617A;
+    --sidebar-caption: #8A94A6;
+    --sidebar-primary: #0C1A2E;
+    --sb-strong: #0C1A2E;
+    --sidebar-accent: #EEF1F5;
+    --sb-hover: #F3F5F8;
+    --sb-active: #EEF1F5;
+    --sidebar-accent-foreground: #0C1A2E;
+    --sidebar-border: #E6E8EC;
+
+    --radius: 12px;
+    --r: 12px;
+    --r-sm: 9px;
+    --r-lg: 16px;
+    --topbar-h: 60px;
+    --ease: cubic-bezier(.22,.61,.36,1);
+    --shadow: 0 1px 2px rgba(12,26,46,.04), 0 8px 24px -14px rgba(12,26,46,.16);
+    --shadow-pop: 0 20px 48px -18px rgba(12,26,46,.34), 0 2px 8px -4px rgba(12,26,46,.16);
+  }
+
+  .dark, [data-theme="dark"] {
+    --brand: #F2A93B;
+    --brand-deep: #D98A15;
+
+    --primary: #4C6690;
+    --primary-foreground: #FFFFFF;
+    --primary-hover: #5C78A6;
+    --navy: #4C6690;
+    --accent: rgba(255, 255, 255, 0.07);
+    --accent-h: rgba(255, 255, 255, 0.12);
+    --accent-soft: rgba(255, 255, 255, 0.07);
+    --accent-foreground: #EAF0F7;
+
+    --background: #0A1120;
+    --bg: #0A1120;
+    --foreground: #EAF0F7;
+    --text: #EAF0F7;
+    --text-soft: #9DB0C6;
+    --text-mute: #6B7A90;
+
+    --card: #111B2D;
+    --card-foreground: #EAF0F7;
+    --surface: #111B2D;
+    --surface-2: #0E1726;
+
+    --popover: #111B2D;
+    --popover-foreground: #EAF0F7;
+
+    --secondary: #162438;
+    --secondary-foreground: #FFFFFF;
+
+    --muted: #1E2A3E;
+    --muted-foreground: #9DB0C6;
+
+    --ok: #0E9F6E;
+    --ok-s: rgba(14, 159, 110, 0.18);
+    --success: #0E9F6E;
+
+    --info: #3B82F6;
+    --info-s: rgba(59, 130, 246, 0.18);
+
+    --pick: #8B5CF6;
+    --pick-s: rgba(139, 92, 246, 0.2);
+
+    --warn: #D98A15;
+    --warn-s: rgba(242, 169, 59, 0.2);
+    --warning: #D98A15;
+
+    --bad: #F43F5E;
+    --bad-s: rgba(244, 63, 94, 0.18);
+    --destructive: #F43F5E;
+    --destructive-foreground: #FFFFFF;
+
+    --bar: #2A3A54;
+
+    --border: #1E2A3E;
+    --line: #1E2A3E;
+    --line-2: #1A2537;
+    --input: #1E2A3E;
+    --ring: #4C6690;
+
+    --sidebar-background: #0E1726;
+    --sidebar: #0E1726;
+    --sidebar-foreground: #9DB0C6;
+    --sb-text: #9DB0C6;
+    --sidebar-caption: #6B7A90;
+    --sidebar-primary: #4C6690;
+    --sb-strong: #FFFFFF;
+    --sidebar-accent: rgba(255, 255, 255, 0.08);
+    --sb-hover: rgba(255, 255, 255, 0.05);
+    --sb-active: rgba(255, 255, 255, 0.08);
+    --sidebar-accent-foreground: #FFFFFF;
+    --sidebar-border: #1E2A3E;
+
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px -14px rgba(0,0,0,.6);
+    --shadow-pop: 0 20px 48px -18px rgba(0,0,0,.7), 0 2px 8px -4px rgba(0,0,0,.5);
+  }
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-heading);
+    font-weight: 700;
+  }
+  button, [role="button"] {
+    cursor: pointer;
+  }
+  ::selection {
+    background: rgba(242, 169, 59, 0.25);
+    color: var(--foreground);
+  }
+}
+
+/* Theme-aware brand logo */
+.logo-dark { display: none; }
+.dark .logo-light { display: none; }
+.dark .logo-dark { display: block; }
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--muted);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted-foreground);
+}
+
+/* Skeleton Loader */
+@keyframes skeleton-load {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+.skeleton {
+  background: linear-gradient(90deg, var(--muted), var(--card), var(--muted));
+  background-size: 200% 100%;
+  animation: skeleton-load 1.5s infinite linear;
+  border-radius: calc(var(--radius) - 4px);
+}
+
+/* Modal Animations */
+@keyframes modal-enter {
+  0% {
+    opacity: 0;
+    transform: scale(0.95) translateY(20px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes backdrop-enter {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+.modal-backdrop-enter {
+  animation: backdrop-enter 300ms ease-out forwards;
+}
+
+@keyframes drawer-enter {
+  0% { transform: translateX(32px); opacity: 0; }
+  100% { transform: translateX(0); opacity: 1; }
+}
+
+.drawer-enter {
+  animation: drawer-enter 280ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.modal-dialog-enter {
+  animation: modal-enter 400ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}

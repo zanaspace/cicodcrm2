@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Product · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/editor.js"></script>
+  <script src="../assets/js/shared/product-management-data.js"></script>
+</head>
+<!-- Restored legacy flow: src/app/crm/product-management/products/components/ProductModal.tsx, now a separate full page
+     (route "/crm/product-management/products/[id]"; id may be "new"), matching legacy's Create Product / Update Product pages. -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/product-management/products/[id]">
+  <div id="page"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, ui = CRM.ui, raw = CRM.raw, E = CRM.editor, PM = CRM.pm;
+      var inputClass = E.inputClass;
+
+      var id, isNew, s;
+
+      function findOriginal() {
+        return isNew ? undefined : PM.useProducts().filter(function (p) { return p.id === id; })[0];
+      }
+      function blank() { return { code: "", name: "", description: "", productType: "", serviceType: "", status: "Active" }; }
+      function mount() {
+        id = CRM.routeParams.id || "";
+        isNew = id === "new";
+        var original = findOriginal();
+        s = { product: original ? Object.assign({}, original) : blank(), errors: {}, autoFocus: isNew };
+      }
+      function set(k, v) {
+        s.product = Object.assign({}, s.product); s.product[k] = v;
+        s.errors = Object.assign({}, s.errors); s.errors[k] = "";
+        render();
+      }
+      function validate() {
+        var p = s.product, e = {};
+        var others = PM.useProducts().filter(function (x) { return x.id !== id; });
+        if (!p.code.trim()) e.code = "Product code is required";
+        else if (others.some(function (x) { return x.code.toLowerCase() === p.code.trim().toLowerCase(); })) e.code = "A product with this code already exists";
+        if (!p.name.trim()) e.name = "Product name is required";
+        if (!p.productType) e.productType = "Product type is required";
+        if (!p.serviceType) e.serviceType = "Service type is required";
+        s.errors = e;
+        render();
+        return Object.keys(e).length === 0;
+      }
+      function save() {
+        if (!validate()) return;
+        var p = s.product, clean = { code: p.code.trim(), name: p.name.trim(), description: p.description.trim(), productType: p.productType, serviceType: p.serviceType };
+        if (isNew) {
+          var row = Object.assign({ id: "p-" + Date.now() }, clean, { createdBy: CRM.fmt.CURRENT_USER, createdTime: PM.formatNow(), updatedBy: CRM.fmt.CURRENT_USER, updatedTime: PM.formatNow(), status: "Active" });
+          PM.productsStore.set(function (prev) { return [row].concat(prev); });
+          CRM.toast.success("Product created successfully!");
+          CRM.setParams({ id: row.id });
+          mount();
+          render();
+        } else {
+          PM.updateProduct(id, clean);
+          CRM.toast.success("Product updated successfully!");
+          mount();
+          render();
+        }
+      }
+
+      function notFound() {
+        return html`<div class="flex flex-col items-center justify-center text-center gap-3 py-24 border border-dashed border-[var(--border)] rounded-xl bg-[var(--card)]">
+          <div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center">${raw(CRM.icon("SearchX", "w-5 h-5 text-[var(--primary)]"))}</div>
+          <p class="font-heading font-bold text-[1.1rem] m-0">No product with code "${id}"</p>
+          <a href="${CRM.href("/crm/product-management/products")}">${raw(ui.button("Back to Products", { variant: "outline" }))}</a>
+        </div>`;
+      }
+
+      function render() {
+        if (!isNew && !findOriginal()) { CRM.render(root, notFound()); return; }
+        var p = s.product, e = s.errors;
+        var out = html`<div class="max-w-[900px] w-full mx-auto flex flex-col gap-6">
+          <div class="min-w-0">
+            <a href="${CRM.href("/crm/product-management/products")}" class="inline-flex items-center gap-1.5 text-[0.85rem] font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)] mb-2">
+              ${raw(CRM.icon("ArrowLeft", "w-4 h-4"))} Products
+            </a>
+            <h1 class="text-2xl font-heading font-extrabold m-0 flex items-center gap-3">
+              ${isNew ? "New product" : p.name}
+              ${!isNew ? raw(ui.statusBadge(p.status)) : ""}
+            </h1>
+          </div>
+
+          ${raw(E.card(isNew ? "Create Product" : "Edit Product", "Package", "", html`<div class="grid grid-cols-2 gap-5">
+            ${raw(E.field({ label: "Product Code", required: true, error: e.code },
+              '<input id="prd-code" class="' + CRM.cn(inputClass, "font-mono") + '" value="' + CRM.esc(p.code) + '" placeholder="Enter product code"' + (isNew ? "" : " disabled") + " />"))}
+            ${raw(E.field({ label: "Product Name", required: true, error: e.name },
+              '<input id="prd-name" class="' + inputClass + '" value="' + CRM.esc(p.name) + '" placeholder="Enter product name" />'))}
+            ${raw(E.field({ label: "Description", cls: "col-span-2" },
+              '<textarea id="prd-desc" rows="4" class="' + inputClass + ' h-auto py-2 resize-none" placeholder="Enter description">' + CRM.esc(p.description) + "</textarea>"))}
+            ${raw(E.field({ label: "Product Type", required: true, error: e.productType },
+              ui.select({ options: ["Select Product Type"].concat(PM.useProductTypes().map(function (t) { return t.name; })), value: p.productType || "Select Product Type", attrs: "data-product-type" })))}
+            ${raw(E.field({ label: "Service Type", required: true, error: e.serviceType },
+              ui.select({ options: ["Select Service Type"].concat(PM.useServiceTypes().map(function (t) { return t.name; })), value: p.serviceType || "Select Service Type", attrs: "data-service-type" })))}
+          </div>`.s))}
+
+          <div class="flex justify-end gap-3">
+            ${raw(ui.button("Cancel", { variant: "outline", attrs: 'data-act="cancel"' }))}
+            ${raw(ui.button(isNew ? "Save" : "Save Changes", { icon: "Save", attrs: 'data-act="save"' }))}
+          </div>
+        </div>`;
+        CRM.render(root, out);
+        if (s.autoFocus) { s.autoFocus = false; var n = CRM.$("#prd-code", root); if (n) n.focus(); }
+      }
+
+      root.addEventListener("input", function (e) {
+        var t = e.target;
+        if (t.id === "prd-code") set("code", t.value.toUpperCase());
+        else if (t.id === "prd-name") set("name", t.value);
+        else if (t.id === "prd-desc") set("description", t.value);
+      });
+      root.addEventListener("crm:select", function (e) {
+        if (e.target.closest("[data-product-type]")) set("productType", e.detail.value);
+        else if (e.target.closest("[data-service-type]")) set("serviceType", e.detail.value);
+      });
+      root.addEventListener("click", function (e) {
+        if (e.target.closest('[data-act="cancel"]')) CRM.go("/crm/product-management/products");
+        else if (e.target.closest('[data-act="save"]')) save();
+      });
+
+      mount();
+      CRM.watch([PM.productsStore], render);
+    });
+  </script>
+</body>
+</html>

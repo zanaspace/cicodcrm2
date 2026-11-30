@@ -1,0 +1,53 @@
+/* CICOD Application UI — design tokens (light + dark)
+   Scope: product applications (Workstation + every app). Marketing site has its own tokens.
+   Register: navy-primary, white chrome, amber used only as a brand whisper. */
+:root{
+  /* Brand accent — AMBER. Use ONLY for: logo mark, active-nav indicator,
+     rail "current app" indicator, the Pending status pill, and text selection. */
+  --brand:#F2A93B; --brand-deep:#D98A15;
+
+  /* Primary interactive = NAVY (buttons, active states, links) */
+  --primary:#0C1A2E; --primary-foreground:#FFFFFF; --primary-hover:#1C3252;
+  --navy:#0C1A2E;
+  
+  /* Accent = subtle hover/selection surface (per shadcn/Tailwind & style guide) */
+  --accent:#F3F5F8; --accent-foreground:#0C1A2E; --accent-h:#E6E8EC; --accent-soft:rgba(12,26,46,.055);
+
+  /* Surfaces (light) */
+  --bg:#F6F7F9; --surface:#FFFFFF; --surface-2:#FBFCFE;
+  --line:#E6E8EC; --line-2:#EFF1F4;
+  --text:#0C1A2E; --text-soft:#55617A; --text-mute:#8A94A6;
+
+  /* Sidebar / nav (WHITE base, per 1Gov ECMS) */
+  --sidebar:#FFFFFF; --sb-text:#56617A; --sb-strong:#0C1A2E;
+  --sb-hover:#F3F5F8; --sb-active:#EEF1F5;
+
+  /* Status (semantic — the pill system) */
+  --ok:#0E9F6E;  --ok-s:rgba(14,159,110,.12);   /* Paid / Delivered / success */
+  --info:#3B82F6;--info-s:rgba(59,130,246,.12);  /* New / processing / info */
+  --pick:#8B5CF6;--pick-s:rgba(139,92,246,.12);  /* Picked / packed */
+  --warn:#D98A15;--warn-s:rgba(242,169,59,.15);  /* Pending / awaiting action */
+  --bad:#F43F5E; --bad-s:rgba(244,63,94,.12);    /* Failed / cancelled */
+  --bar:#CBD4E0;                                 /* chart bars (peak uses --accent) */
+
+  /* Elevation / shape / rhythm */
+  --shadow:0 1px 2px rgba(12,26,46,.04),0 8px 24px -14px rgba(12,26,46,.16);
+  --shadow-pop:0 20px 48px -18px rgba(12,26,46,.34),0 2px 8px -4px rgba(12,26,46,.16);
+  --r:12px; --r-sm:9px; --r-lg:16px; --topbar-h:60px;
+  --ease:cubic-bezier(.22,.61,.36,1);
+}
+:root[data-theme="dark"], .dark{
+  --bg:#0A1120; --surface:#111B2D; --surface-2:#0E1726;
+  --line:#1E2A3E; --line-2:#1A2537;
+  --text:#EAF0F7; --text-soft:#9DB0C6; --text-mute:#6B7A90;
+  --sidebar:#0E1726; --sb-text:#9DB0C6; --sb-strong:#FFFFFF;
+  --sb-hover:rgba(255,255,255,.05); --sb-active:rgba(255,255,255,.08);
+  --primary:#4C6690; --primary-foreground:#FFFFFF; --primary-hover:#5C78A6; --navy:#4C6690;
+  --accent:rgba(255,255,255,.07); --accent-foreground:#EAF0F7; --accent-h:rgba(255,255,255,.12); --accent-soft:rgba(255,255,255,.07); --bar:#2A3A54;
+  --ok-s:rgba(14,159,110,.18); --info-s:rgba(59,130,246,.18); --pick-s:rgba(139,92,246,.2);
+  --warn-s:rgba(242,169,59,.2); --bad-s:rgba(244,63,94,.18);
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px -14px rgba(0,0,0,.6);
+  --shadow-pop:0 20px 48px -18px rgba(0,0,0,.7),0 2px 8px -4px rgba(0,0,0,.5);
+}
+/* Type: Sora (headings, metric numbers, labels) + Inter (body/UI)
+   Headings 'Sora' 700-800, tracking -.02em. Body 'Inter' 450, line-height 1.6. */

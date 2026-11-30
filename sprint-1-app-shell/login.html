@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sign in · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/cicod-app-tokens.css" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+</head>
+<!-- Next.js: src/app/login/page.tsx -> src/app/login/LoginView.tsx  (route "/login", no app shell) -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/login" data-shell="none">
+  <main id="page" class="min-h-screen flex items-center justify-center bg-[var(--background)] px-4"></main>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, ui = CRM.ui;
+      var settings = CRM.lib("mock/settings");
+      var me = settings.useCurrentUser();
+      var state = { email: me.email, password: "", show: false, error: "" };
+      var signedOut = CRM.query().get("signedout") === "1";
+      var input = "w-full h-[2.8rem] px-3 rounded-[8px] border-[1.5px] border-[var(--input)] bg-[var(--card)] text-[0.95rem] focus:outline-none focus:border-[var(--ring)]";
+
+      function render() {
+        CRM.render(root, html`<div class="w-full max-w-[420px]">
+          <div class="flex justify-center mb-6 h-[64px]">
+            <img src="${CRM.ROOT}assets/images/cicod-crm-logo-light.png" alt="CICOD CRM" class="logo-light h-full w-auto object-contain" />
+            <img src="${CRM.ROOT}assets/images/cicod-crm-logo-dark.png" alt="CICOD CRM" class="logo-dark h-full w-auto object-contain" />
+          </div>
+          ${signedOut ? html`<div role="status" class="mb-4 rounded-xl border border-[rgba(31,157,115,.3)] bg-[rgba(31,157,115,.06)] px-4 py-3 text-[0.88rem] flex items-center gap-2">
+            ${CRM.raw(CRM.icon("CheckCircle2", "w-4 h-4 text-[var(--success)] shrink-0"))} You&#39;ve signed out.
+          </div>` : ""}
+          <form id="signin-form" class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-7 flex flex-col gap-5" aria-labelledby="signin-title">
+            <div>
+              <h1 id="signin-title" class="m-0 text-[1.4rem] font-heading font-extrabold">Sign in</h1>
+              <p class="m-0 mt-1 text-[0.88rem] text-[var(--muted-foreground)]">Use your CICOD work account.</p>
+            </div>
+            <label class="flex flex-col gap-1.5">
+              <span class="text-[0.85rem] font-bold">Work email</span>
+              <input id="signin-email" type="email" autocomplete="username" class="${input}" value="${state.email}" />
+            </label>
+            <div class="flex flex-col gap-1.5">
+              <div class="flex items-center justify-between">
+                <label for="signin-password" class="text-[0.85rem] font-bold">Password</label>
+                <button type="button" data-toggle-show aria-label="${state.show ? "Hide password" : "Show password"}" class="text-[0.8rem] font-semibold text-[var(--primary)] flex items-center gap-1">${CRM.raw(CRM.icon(state.show ? "EyeOff" : "Eye", "w-3.5 h-3.5"))}${state.show ? "Hide" : "Show"}</button>
+              </div>
+              <input id="signin-password" type="${state.show ? "text" : "password"}" autocomplete="current-password" class="${input}" value="${state.password}" />
+            </div>
+            ${state.error ? html`<p role="alert" class="m-0 text-[0.84rem] text-[var(--destructive)]">${state.error}</p>` : ""}
+            ${CRM.raw(ui.button("Sign in", { type: "submit", icon: "LogIn", cls: "w-full h-11" }))}
+            <p class="m-0 text-[0.8rem] text-[var(--muted-foreground)] text-center">Forgot your password? Ask an admin to resend your invite.</p>
+          </form>
+        </div>`);
+      }
+
+      root.addEventListener("input", function (e) {
+        if (e.target.id === "signin-email") state.email = e.target.value;
+        else if (e.target.id === "signin-password") state.password = e.target.value;
+        else return;
+        if (state.error) { state.error = ""; render(); }
+      });
+      root.addEventListener("click", function (e) {
+        if (!e.target.closest("[data-toggle-show]")) return;
+        state.show = !state.show;
+        render();
+      });
+      root.addEventListener("submit", function (e) {
+        e.preventDefault();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(state.email.trim())) { state.error = "Enter your work email"; render(); return; }
+        if (!state.password) { state.error = "Enter your password"; render(); return; }
+        CRM.toast.success("Welcome back, " + me.name.split(" ")[0]);
+        CRM.go("/");
+      });
+
+      render();
+      // autoFocus on the password field
+      var pw = CRM.$("#signin-password", root);
+      if (pw) pw.focus();
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Product Offers · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/crud-list.js"></script>
+</head>
+<!-- Next.js: src/app/crm/product-management/offers/single-offers/page.tsx + components/SingleOfferModal.tsx  (route "/crm/product-management/offers/single-offers")
+     Not in the sidebar nav (the Next header shows "Not found"); data-crumbs gives it a useful breadcrumb. -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/product-management/offers/single-offers" data-crumbs='[{"label":"Catalogue"},{"label":"Single Offers"}]'>
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var ui = CRM.ui, esc = CRM.esc, CL = CRM.crudList;
+      var CURRENT_USER = "Williams Tomita";
+
+      var ALL_COLUMNS = [
+        { id: "offerCode", label: "Offer Code" },
+        { id: "offerName", label: "Offer Name" },
+        { id: "product", label: "Product" },
+        { id: "tenantType", label: "Tenant Type" },
+        { id: "subscriptionType", label: "Subscription Type" },
+        { id: "createdBy", label: "Created By" },
+        { id: "createdTime", label: "Created Time" },
+        { id: "updatedBy", label: "Updated By" },
+        { id: "updatedTime", label: "Updated Time" },
+        { id: "webVisibility", label: "Web Visibility" },
+        { id: "status", label: "Status" },
+      ];
+
+      var INITIAL_OFFERS = [
+        { id: "so-1", offerCode: "UCG009", offerName: "Premium", product: "Unified Collections Gateway", tenantType: "MERCHANT", subscriptionType: "PER_USER", createdBy: "Williams Tomita", createdTime: "08-09-2020 04:08:15 AM", updatedBy: "Isaac Adegunle", updatedTime: "24-08-2021 01:13:47 PM", webVisibility: true, status: "Active" },
+        { id: "so-2", offerCode: "UCG008", offerName: "Standard", product: "Unified Collections Gateway", tenantType: "MERCHANT", subscriptionType: "PER_USER", createdBy: "Williams Tomita", createdTime: "08-09-2020 04:03:37 AM", updatedBy: "Isaac Adegunle", updatedTime: "24-08-2021 01:15:53 PM", webVisibility: true, status: "Active" },
+      ];
+
+      var searchField = "Select Filter"; // never changed in the TSX (no field picker is rendered)
+
+      function section(title, inner) {
+        return '<div class="border border-[var(--border)] rounded-md p-4 bg-[var(--card)]"><h4 class="font-bold text-[0.9rem] mb-4 text-[var(--foreground)] border-b border-[var(--border)] pb-2">' + title + '</h4><div class="grid grid-cols-2 gap-4">' + inner + "</div></div>";
+      }
+
+      /* SingleOfferModal.tsx */
+      var openModal = CL.recordModal({
+        title: function (mode) { return mode === "view" ? "Single Offer Details" : mode === "edit" ? "Edit Product Offer" : "Create Product Offer"; },
+        maxWidth: function () { return "max-w-3xl"; },
+        empty: { offerCode: "", offerName: "", product: "", tenantType: "MERCHANT", subscriptionType: "PER_USER" },
+        fromRow: function (o) { return { offerCode: o.offerCode, offerName: o.offerName, product: o.product, tenantType: o.tenantType, subscriptionType: o.subscriptionType }; },
+        validate: function (v, o) {
+          var next = {};
+          var others = list.state.rows.filter(function (s) { return s.id !== (o && o.id); });
+          if (!v.offerCode.trim()) next.offerCode = "Offer code is required";
+          else if (others.some(function (s) { return s.offerCode.toLowerCase() === v.offerCode.trim().toLowerCase(); })) next.offerCode = "This offer code already exists";
+          if (!v.offerName.trim()) next.offerName = "Offer name is required";
+          if (!v.product) next.product = "Product is required";
+          if (!v.tenantType) next.tenantType = "Tenant Type is required";
+          if (!v.subscriptionType) next.subscriptionType = "Subscription Type is required";
+          return next;
+        },
+        clean: function (v) { return Object.assign({}, v, { offerCode: v.offerCode.trim(), offerName: v.offerName.trim() }); },
+        viewBody: function (o) {
+          return '<div class="flex items-start justify-between gap-4 pb-5 mb-5 border-b border-[var(--border)]"><div>' +
+            '<h3 class="text-[1.15rem] font-heading font-bold text-[var(--foreground)] m-0">' + esc(o.offerName) + "</h3>" +
+            '<span class="inline-block mt-1.5 font-mono text-[0.8rem] px-2 py-0.5 rounded bg-[var(--muted)] text-[var(--muted-foreground)]">' + esc(o.offerCode) + "</span></div>" +
+            '<div class="flex flex-col items-end gap-2">' + ui.badge(esc(o.status), o.status === "Active" ? "success" : "destructive") +
+            '<div class="text-[0.75rem] font-bold text-[var(--muted-foreground)]">Web Visibility: ' + (o.webVisibility ? "ON" : "OFF") + "</div></div></div>" +
+            '<div class="grid grid-cols-2 gap-x-6 gap-y-5">' +
+            CL.field("Product", esc(o.product)) + CL.field("Tenant Type", esc(o.tenantType)) +
+            CL.field("Subscription Type", esc(o.subscriptionType)) + '<div class="col-span-1"></div>' +
+            CL.field("Created By", esc(o.createdBy)) + CL.field("Created Time", esc(o.createdTime)) +
+            CL.field("Updated By", esc(o.updatedBy)) + CL.field("Updated Time", esc(o.updatedTime)) + "</div>";
+        },
+        formBody: function (v, e, isEdit) {
+          return '<form class="flex flex-col gap-6">' +
+            section("Product Information",
+              CL.selectInput({ field: "tenantType", label: "Tenant Type", value: v.tenantType, options: ["MERCHANT", "Financial Service Provider", "Delivery Partner"], error: e.tenantType }) +
+              CL.selectInput({ field: "product", label: "Product", value: v.product, options: ["Select Product", "Unified Collections Gateway", "Customer Order Management", "Workflow Manager", "Inventory Management System"], error: e.product }) +
+              CL.textInput({ id: "o-code", field: "offerCode", label: "Product Offer Code", required: true, placeholder: "Enter code", value: v.offerCode, error: e.offerCode, autofocus: !isEdit, disabled: isEdit }) +
+              CL.textInput({ id: "o-name", field: "offerName", label: "Product Offer Name", required: true, placeholder: "Enter name", value: v.offerName, error: e.offerName })) +
+            section("Subscription",
+              CL.selectInput({ field: "subscriptionType", label: "Subscription Type", value: v.subscriptionType, options: ["PER_USER", "PERIODIC"], error: e.subscriptionType })) +
+            '<button type="submit" class="hidden" aria-hidden="true" tabindex="-1"></button></form>';
+        },
+        onSubmit: function (values, mode, o) {
+          if (mode === "edit" && o) {
+            list.update(o.id, values);
+            CRM.toast.success("Offer updated successfully!");
+          } else {
+            list.add(Object.assign({ id: "so-" + Date.now() }, values, { createdBy: CURRENT_USER, createdTime: CL.formatNow(), updatedBy: "", updatedTime: "", status: "Active", webVisibility: true }));
+            CRM.toast.success("Offer created successfully!");
+          }
+        },
+      });
+
+      function changeStatus(s, status) {
+        if (status === s.status) return;
+        list.update(s.id, { status: status });
+        CRM.toast.success(s.offerName + " is now " + status.toLowerCase());
+      }
+      function toggleVisibility(s) {
+        list.update(s.id, { webVisibility: !s.webVisibility });
+        CRM.toast.success("Web visibility for " + s.offerName + " turned " + (!s.webVisibility ? "ON" : "OFF"));
+      }
+
+      var td = ui.td;
+      var list = CL.mount({
+        root: root,
+        currentUser: CURRENT_USER,
+        title: "Product Offers",
+        createLabel: "Create Product Offer",
+        columns: ALL_COLUMNS,
+        rows: INITIAL_OFFERS,
+        debounce: 600,
+        skeletonOnType: true,
+        emptyText: "No offers found",
+        filter: function (pt, q) {
+          switch (searchField) {
+            case "Offer Code": return pt.offerCode.toLowerCase().includes(q);
+            case "Offer Name": return pt.offerName.toLowerCase().includes(q);
+            case "Product": return pt.product.toLowerCase().includes(q);
+            case "Tenant Type": return pt.tenantType.toLowerCase().includes(q);
+            default:
+              return pt.offerName.toLowerCase().includes(q) || pt.offerCode.toLowerCase().includes(q) || pt.product.toLowerCase().includes(q);
+          }
+        },
+        cell: function (id, s) {
+          switch (id) {
+            case "offerCode": return td(esc(s.offerCode), "text-[var(--foreground)] whitespace-nowrap font-medium");
+            case "offerName": return td(esc(s.offerName), "text-[var(--primary)] font-semibold whitespace-nowrap cursor-pointer hover:underline", 'data-act="view" data-id="' + esc(s.id) + '"');
+            case "product": return td('<span class="text-[0.9rem] max-w-[200px] block whitespace-normal" title="' + esc(s.product) + '">' + esc(s.product) + "</span>", "text-[var(--foreground)] whitespace-nowrap");
+            case "tenantType": return td(esc(s.tenantType), "text-[var(--foreground)] whitespace-nowrap");
+            case "subscriptionType": return td(esc(s.subscriptionType), "text-[var(--foreground)] whitespace-nowrap");
+            case "createdBy": return td(esc(s.createdBy), "text-[var(--foreground)] whitespace-nowrap");
+            case "createdTime": return td(esc(s.createdTime), "text-[0.85rem] text-[var(--foreground)] whitespace-nowrap");
+            case "updatedBy": return td(esc(s.updatedBy || "-"), "text-[var(--foreground)] whitespace-nowrap");
+            case "updatedTime": return td(esc(s.updatedTime || "-"), "text-[0.85rem] text-[var(--foreground)] whitespace-nowrap");
+            case "webVisibility": return CL.visibilityCell(s);
+            case "status": return CL.statusCell(s.status);
+          }
+          return "";
+        },
+        on: {
+          view: function (s) { openModal("view", s); },
+          toggleVisibility: toggleVisibility,
+        },
+        menu: "local",
+        menuH: 180,
+        menuItems: function (s) {
+          return [
+            { label: "View", icon: "View", onSelect: function () { openModal("view", s); } },
+            { label: "Update", icon: "Pencil", onSelect: function () { openModal("edit", s); } },
+            { label: "Set Visibility: " + (s.webVisibility ? "OFF" : "ON"), icon: "Power", onSelect: function () { toggleVisibility(s); } },
+            { label: s.status === "Active" ? "Suspend" : "Activate", icon: "Power", onSelect: function () { changeStatus(s, s.status === "Active" ? "Inactive" : "Active"); } },
+            { label: "Delete", icon: "Trash2", danger: true, onSelect: function () { list.askDelete(s); } },
+          ];
+        },
+        openModal: function (mode, row) { openModal(mode, row); },
+        deleteTitle: "Delete Single Offer",
+        nameOf: function (s) { return s.offerName; },
+      });
+    });
+  </script>
+<script>
+(function(){
+  var T = new URLSearchParams(location.search).get("t");
+  var log = function(){ console.log("TEST " + Array.prototype.join.call(arguments, " ")); };
+  var $ = function(s){ return document.querySelector(s); };
+  window.addEventListener("error", function(e){ log("ERR", e.message); });
+  setTimeout(function(){
+    log("rows", document.querySelectorAll("tr[data-row-id]").length);
+    if (T === "errors") { $("[data-create]").click(); setTimeout(function(){ $("[data-save]").click(); log("errs", document.querySelectorAll('[role=dialog] .text-\[0\.75rem\].text-\[var\(--destructive\)\]').length); }, 50); }
+    if (T === "menu") { var b = $("[data-local-actions]") || $("[data-row-actions]"); b.click(); setTimeout(function(){ log("menu", document.body.lastElementChild.textContent); }, 50); }
+    if (T === "view") { var v = $("[data-act=view]") || $("tr[data-row-id] td:nth-child(2)"); v.click(); setTimeout(function(){ log("view", $("[role=dialog] h2").textContent); }, 50); }
+    if (T === "edit") { var v = $("[data-act=view]") || $("tr[data-row-id] td:nth-child(2)"); v.click(); setTimeout(function(){ $("[data-edit]").click(); log("edit", $("[role=dialog] h2").textContent, document.activeElement __INJ____INJ__ document.activeElement.id); }, 50); }
+    if (T === "create") {
+      $("[data-create]").click();
+      setTimeout(function(){
+        document.querySelectorAll("[role=dialog] input[data-field]").forEach(function(i){ i.value = "ZZ" + i.id; i.dispatchEvent(new Event("input", {bubbles:true})); });
+        document.querySelectorAll("[role=dialog] [data-select]").forEach(function(s){ var opts = JSON.parse(s.getAttribute("data-options")); s.querySelector("[data-select-trigger]").click(); s.querySelector('[data-option]:last-child').click(); });
+        $("[data-save]").click();
+        setTimeout(function(){ log("after-save rows", document.querySelectorAll("tr[data-row-id]").length, document.querySelector("tr[data-row-id]").textContent.slice(0,120)); }, 1400);
+      }, 50);
+    }
+    if (T === "search") { var i = $("#crud-search"); i.value = "zzzz"; i.dispatchEvent(new Event("input",{bubbles:true})); setTimeout(function(){ log("search", $("[data-table-area]").textContent.slice(0,100), document.activeElement.id); }, 900); }
+    if (T === "cols") { $("[data-col-toggle]").click(); var c = document.querySelectorAll("[data-col]"); c[2].click(); log("cols", document.querySelectorAll("thead th").length, !!document.querySelector("[data-col]")); }
+    if (T === "delete") { var b = $("[data-local-actions]") || $("[data-row-actions]"); b.click(); setTimeout(function(){ var it = document.body.lastElementChild.querySelectorAll("button"); it[it.length-1].click(); $("[data-ok]").click(); setTimeout(function(){ log("after-del", document.querySelectorAll("tr[data-row-id]").length); }, 1300); }, 50); }
+  }, 1400);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Product Types · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/cicod-app-tokens.css" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/product-management-data.js"></script>
+</head>
+<!-- Next.js: src/app/crm/product-management/product-types/page.tsx + components/ProductTypeModal.tsx  (route "/crm/product-management/product-types")
+     Top-level Product Management, matching the legacy IA. -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/product-management/product-types">
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, ui = CRM.ui, cn = CRM.cn, T = ui.T, raw = CRM.raw, icon = CRM.icon, PM = CRM.pm;
+
+      var CURRENT_USER = "Adeola Adesina";
+      var ALL_COLUMNS = [
+        { id: "name", label: "Name" },
+        { id: "description", label: "Description" },
+        { id: "createdBy", label: "Created By" },
+        { id: "createdTime", label: "Created Time" },
+        { id: "updatedBy", label: "Updated By" },
+        { id: "updatedTime", label: "Updated Time" },
+        { id: "status", label: "Status" },
+      ];
+
+      function formatNow(d) { return PM.formatNow(d); }
+
+      var state = {
+        productTypes: PM.useProductTypes().slice(),
+        isLoading: true,
+        searchQuery: "",
+        debouncedQuery: "",
+        searchField: "Select Filter", // no control sets it in the TSX either
+        activeColumns: ALL_COLUMNS.map(function (c) { return c.id; }),
+        pageSize: 10,
+        page: 1,
+      };
+
+      function filtered() {
+        var q = state.debouncedQuery.trim().toLowerCase();
+        return state.productTypes.filter(function (pt) {
+          if (!q) return true;
+          switch (state.searchField) {
+            case "Name": return pt.name.toLowerCase().includes(q);
+            case "Description": return pt.description.toLowerCase().includes(q);
+            case "Created By": return pt.createdBy.toLowerCase().includes(q);
+            case "Updated By": return pt.updatedBy.toLowerCase().includes(q);
+            case "Status": return pt.status.toLowerCase().includes(q);
+            default:
+              return pt.name.toLowerCase().includes(q) || pt.description.toLowerCase().includes(q) || pt.createdBy.toLowerCase().includes(q);
+          }
+        });
+      }
+      function pageNumbers(totalPages, currentPage) {
+        var out = [];
+        if (totalPages <= 7) { for (var i = 1; i <= totalPages; i++) out.push(i); return out; }
+        var sorted = [1, totalPages, currentPage - 1, currentPage, currentPage + 1]
+          .filter(function (n, i, a) { return n >= 1 && n <= totalPages && a.indexOf(n) === i; }).sort(function (a, b) { return a - b; });
+        sorted.forEach(function (n, i) { if (i > 0 && n - sorted[i - 1] > 1) out.push("..."); out.push(n); });
+        return out;
+      }
+
+      /* ---------- Static frame: header + filters ---------- */
+      CRM.render(root, html`
+        <div class="flex items-center justify-between mb-8">
+          <div>
+            <h1 class="text-3xl font-heading font-extrabold text-[var(--foreground)] tracking-tight">Product Types</h1>
+          </div>
+          <div class="flex items-center gap-3">
+            ${raw(ui.button("Create Product Type", { variant: "default", icon: "Plus", attrs: "data-create" }))}
+          </div>
+        </div>
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm flex flex-col">
+          <div class="p-6 flex items-end justify-between border-b border-[var(--border)] bg-[var(--card)] rounded-t-xl">
+            <div class="flex items-center gap-6">
+              <div class="flex flex-col gap-1.5">
+                <label class="text-[0.85rem] font-bold text-[var(--foreground)]">Global Search</label>
+                <div class="relative w-[320px]">
+                  ${raw(icon("Search", "absolute left-3 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-[var(--muted-foreground)]"))}
+                  <input type="text" data-keep="pt-search" placeholder="Search..."
+                    class="w-full h-[2.8rem] pl-10 pr-4 rounded-[8px] border-[1.5px] border-[var(--input)] bg-[var(--card)] text-[var(--foreground)] text-[0.95rem] focus:outline-none focus:border-[var(--ring)] transition-colors" />
+                </div>
+              </div>
+            </div>
+            <div class="flex flex-col gap-1.5 items-end">
+              <div class="flex items-center gap-2">
+                ${raw(ui.select({ value: String(state.pageSize), options: ["All", "5", "10", "25", "50"], cls: "w-[100px] h-[2.8rem]", attrs: "data-pt-size" }))}
+                <div class="w-px h-8 bg-[var(--border)] mx-2"></div>
+                ${raw(ui.columnToggleButton("data-col-toggle"))}
+              </div>
+            </div>
+          </div>
+          <div id="pt-body"></div>
+        </div>`);
+      var bodyEl = CRM.$("#pt-body", root);
+
+      function render() {
+        var list = filtered();
+        var totalPages = Math.max(1, Math.ceil(list.length / state.pageSize));
+        var currentPage = Math.min(state.page, totalPages);
+        var startIdx = (currentPage - 1) * state.pageSize;
+        var pageRows = list.slice(startIdx, startIdx + state.pageSize);
+        var cols = state.activeColumns;
+        var has = function (id) { return cols.indexOf(id) >= 0; };
+
+        if (state.isLoading) {
+          CRM.render(bodyEl, '<div class="w-full p-6 space-y-4"><div class="skeleton h-12 w-full rounded-md"></div>' +
+            [0, 1].map(function () { return '<div class="skeleton h-16 w-full rounded-md"></div>'; }).join("") + "</div>");
+          return;
+        }
+
+        var rows;
+        if (pageRows.length === 0) {
+          rows = html`<tr class="${cn(T.tr, "hover:bg-transparent")}"><td colspan="${cols.length + 1}" class="${cn(T.td, "py-16")}">
+            <div class="flex flex-col items-center justify-center text-center">
+              <div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center mb-3">${raw(icon("Wrench", "w-5 h-5 text-[var(--primary)]"))}</div>
+              <p class="font-semibold text-[var(--foreground)]">No product types found</p>
+            </div></td></tr>`;
+        } else {
+          rows = pageRows.map(function (s) {
+            return html`<tr data-row="${s.id}" class="${cn(T.tr, "cursor-pointer")}">
+              ${has("name") ? html`<td class="${cn(T.td, "text-[var(--foreground)] whitespace-nowrap")}">${s.name}</td>` : ""}
+              ${has("description") ? html`<td class="${cn(T.td, "text-[0.85rem] text-[var(--foreground)] max-w-[200px]")}"><span class="line-clamp-2" title="${s.description}">${s.description || "-"}</span></td>` : ""}
+              ${has("createdBy") ? html`<td class="${cn(T.td, "text-[var(--foreground)] whitespace-nowrap")}">${s.createdBy}</td>` : ""}
+              ${has("createdTime") ? html`<td class="${cn(T.td, "text-[0.85rem] text-[var(--foreground)] whitespace-nowrap")}">${s.createdTime}</td>` : ""}
+              ${has("updatedBy") ? html`<td class="${cn(T.td, "text-[var(--foreground)] whitespace-nowrap")}">${s.updatedBy}</td>` : ""}
+              ${has("updatedTime") ? html`<td class="${cn(T.td, "text-[0.85rem] text-[var(--foreground)] whitespace-nowrap")}">${s.updatedTime}</td>` : ""}
+              ${has("status") ? html`<td class="${T.td}">${raw(ui.badge(CRM.esc(s.status), s.status === "Active" ? "success" : "destructive", "px-3 py-1 rounded-md text-[0.75rem]"))}</td>` : ""}
+              ${raw(ui.actionsTd(ui.rowActionsTrigger('data-row-actions="' + CRM.esc(s.id) + '"', "Actions for " + s.name)))}
+            </tr>`;
+          });
+        }
+
+        var nums = pageNumbers(totalPages, currentPage);
+        CRM.render(bodyEl, html`
+          <div class="w-full overflow-x-auto">
+            <div class="${T.wrap}"><table class="${cn(T.table, "min-w-full border-none shadow-none rounded-none")}">
+              <thead class="${T.thead}"><tr class="${cn(T.tr, "hover:bg-transparent")}">
+                ${ALL_COLUMNS.filter(function (c) { return has(c.id); }).map(function (c) { return raw(ui.th(CRM.esc(c.label), "whitespace-nowrap")); })}
+                ${raw(ui.actionsTh())}
+              </tr></thead>
+              <tbody class="${T.tbody}">${rows}</tbody>
+            </table></div>
+          </div>
+          <div class="p-4 border-t border-[var(--border)] bg-[var(--card)] rounded-b-xl flex items-center justify-between gap-4">
+            <div class="flex items-center gap-4">
+              <span class="text-[0.85rem] text-[var(--muted-foreground)]">${list.length === 0 ? "No results" : "Showing " + (startIdx + 1) + "-" + Math.min(startIdx + state.pageSize, list.length) + " of " + list.length + " records"}</span>
+            </div>
+            <div class="flex items-center gap-1">
+              <button type="button" data-page-go="${currentPage - 1}" class="${ui.btnClass("outline", "sm", "h-8 px-3 text-[var(--foreground)] font-medium")}"${raw(currentPage === 1 ? " disabled" : "")}>Previous</button>
+              ${nums.map(function (n) {
+                if (n === "...") return raw('<span class="w-8 flex items-center justify-center text-[var(--muted-foreground)]">...</span>');
+                var on = n === currentPage;
+                return html`<button type="button" data-page-go="${n}" class="${ui.btnClass(on ? "default" : "outline", "sm", on ? "h-8 w-8 p-0 bg-[var(--primary)] text-white font-bold shadow-sm" : "h-8 w-8 p-0 text-[var(--foreground)] font-medium border-none bg-transparent")}">${n}</button>`;
+              })}
+              <button type="button" data-page-go="${currentPage + 1}" class="${ui.btnClass("outline", "sm", "h-8 px-3 text-[var(--foreground)] font-medium")}"${raw(currentPage === totalPages ? " disabled" : "")}>Next</button>
+            </div>
+          </div>`);
+      }
+
+      var debounceTimer = null;
+      function scheduleDebounce() {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(function () {
+          if (state.debouncedQuery !== state.searchQuery) state.page = 1;
+          state.debouncedQuery = state.searchQuery;
+          state.isLoading = false;
+          render();
+        }, 250);
+      }
+
+      /* ---------- Mutations ---------- */
+      function updateProductType(id, patch) {
+        var full = Object.assign({}, patch, { updatedBy: CURRENT_USER, updatedTime: formatNow() });
+        state.productTypes = state.productTypes.map(function (s) { return s.id === id ? Object.assign({}, s, full) : s; });
+        PM.productTypesStore.set(function (prev) { return prev.map(function (s) { return s.id === id ? Object.assign({}, s, full) : s; }); });
+      }
+      function changeStatus(s, status) {
+        if (status === s.status) return;
+        updateProductType(s.id, { status: status });
+        CRM.toast.success(s.name + " is now " + status.toLowerCase());
+        render();
+      }
+      function handleSubmit(mode, type, values) {
+        if (mode === "edit" && type) {
+          updateProductType(type.id, values);
+          CRM.toast.success("Product type updated successfully!");
+        } else {
+          var now = formatNow();
+          var row = Object.assign({ id: "pt-" + Date.now() }, values, { createdBy: CURRENT_USER, createdTime: now, updatedBy: CURRENT_USER, updatedTime: now, status: "Active" });
+          state.productTypes = [row].concat(state.productTypes);
+          PM.productTypesStore.set(function (prev) { return [row].concat(prev); });
+          CRM.toast.success("Product type created successfully!");
+        }
+        render();
+      }
+
+      /* ---------- ProductTypeModal (create / edit / view in one dialog, like the TSX) ---------- */
+      var inputClass = "w-full h-10 px-3 rounded-md border border-[var(--input)] bg-[var(--card)] text-[0.9rem] text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)] focus:ring-1 focus:ring-[var(--ring)] transition-colors";
+      function viewField(label, body, full) {
+        return '<div class="' + (full ? "col-span-2" : "") + '"><div class="text-[0.75rem] font-bold text-[var(--muted-foreground)] uppercase tracking-wider mb-1">' + CRM.esc(label) + '</div><div class="text-[0.92rem] text-[var(--foreground)]">' + body + "</div></div>";
+      }
+
+      function openTypeModal(mode, type) {
+        var ms = { mode: mode, type: type, values: null, errors: {}, isSaving: false };
+        var isView = function () { return ms.mode === "view" && ms.type; };
+        var m = ui.modal({ title: "", maxWidth: isView() ? "max-w-2xl" : "max-w-md", onBeforeClose: function () { return !ms.isSaving; } });
+
+        function reset() {
+          ms.values = ms.type ? { name: ms.type.name, description: ms.type.description } : { name: "", description: "" };
+          ms.errors = {};
+          ms.isSaving = false;
+        }
+        function paintForm() {
+          var v = ms.values, e = ms.errors;
+          m.setBody(html`<form data-pt-form class="flex flex-col gap-5">
+            <div class="flex flex-col gap-1.5">
+              <label for="pt-name" class="text-[0.8rem] font-bold text-[var(--foreground)]">Product Type <span class="text-[var(--destructive)]">*</span></label>
+              <input id="pt-name" value="${v.name}" placeholder="Enter product type name" class="${inputClass + " " + (e.name ? "border-[var(--destructive)]" : "")}" />
+              ${e.name ? html`<span class="text-[0.75rem] text-[var(--destructive)]">${e.name}</span>` : ""}
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label for="pt-desc" class="text-[0.8rem] font-bold text-[var(--foreground)]">Description</label>
+              <textarea id="pt-desc" rows="4" placeholder="Enter description"
+                class="w-full p-3 rounded-md border border-[var(--input)] bg-[var(--card)] text-[0.9rem] text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)] focus:ring-1 focus:ring-[var(--ring)] resize-none transition-colors">${v.description}</textarea>
+            </div>
+            <button type="submit" class="hidden" aria-hidden="true" tabindex="-1"></button>
+          </form>`);
+        }
+        function paintFooter() {
+          var isEdit = ms.mode === "edit";
+          m.setFooter(ui.button("Cancel", { variant: "outline", disabled: ms.isSaving, attrs: "data-cancel" }) +
+            ui.button(ms.isSaving ? icon("Loader2", "w-4 h-4 mr-2 animate-spin") + " Saving..." : isEdit ? "Save Changes" : "Save",
+              { variant: "default", disabled: ms.isSaving, cls: "min-w-[120px]", attrs: "data-save" }));
+        }
+        function paint() {
+          // The TSX swaps maxWidth between view (max-w-2xl) and create/edit (max-w-md) on the same Modal.
+          m.panel.classList.toggle("max-w-2xl", !!isView());
+          m.panel.classList.toggle("max-w-md", !isView());
+          if (isView()) {
+            var s = ms.type;
+            m.setTitle("Product Type Details");
+            m.setBody(html`<div class="flex items-start justify-between gap-4 pb-5 mb-5 border-b border-[var(--border)]">
+                <div>
+                  <h3 class="text-[1.15rem] font-heading font-bold text-[var(--foreground)] m-0">${s.name}</h3>
+                </div>
+                ${raw(ui.badge(CRM.esc(s.status), s.status === "Active" ? "success" : "destructive"))}
+              </div>
+              <div class="grid grid-cols-2 gap-x-6 gap-y-5">
+                ${raw(viewField("Description", s.description ? CRM.esc(s.description) : '<span class="text-[var(--muted-foreground)]">—</span>', true))}
+                ${raw(viewField("Created By", CRM.esc(s.createdBy)))}
+                ${raw(viewField("Created Time", CRM.esc(s.createdTime)))}
+                ${raw(viewField("Updated By", CRM.esc(s.updatedBy)))}
+                ${raw(viewField("Updated Time", CRM.esc(s.updatedTime)))}
+              </div>`);
+            m.setFooter(ui.button("Close", { variant: "outline", attrs: "data-cancel" }) + ui.button("Edit", { variant: "default", icon: "Pencil", attrs: "data-edit" }));
+            return;
+          }
+          m.setTitle(ms.mode === "edit" ? "Edit Product Type" : "Create Product Type");
+          paintForm();
+          paintFooter();
+        }
+
+        function validate() {
+          var next = {}, v = ms.values;
+          var others = state.productTypes.filter(function (s) { return !ms.type || s.id !== ms.type.id; });
+          if (!v.name.trim()) next.name = "Product type name is required";
+          else if (others.some(function (s) { return s.name.toLowerCase() === v.name.trim().toLowerCase(); })) next.name = "A product type with this name already exists";
+          ms.errors = next;
+          return Object.keys(next).length === 0;
+        }
+        function submit() {
+          if (ms.isSaving) return;
+          if (!validate()) { paintForm(); CRM.toast.error("Please fix the highlighted fields"); return; }
+          ms.isSaving = true;
+          paintFooter();
+          setTimeout(function () {
+            var v = ms.values;
+            ms.isSaving = false;
+            handleSubmit(ms.mode, ms.type, { name: v.name.trim(), description: v.description.trim() });
+            m.close();
+          }, 1200);
+        }
+
+        reset();
+        paint();
+        var first = m.body.querySelector("#pt-name");
+        if (first) first.focus();
+
+        m.body.addEventListener("input", function (e) {
+          var t = e.target;
+          if (t.id === "pt-name") {
+            ms.values.name = t.value;
+            if (ms.errors.name) { ms.errors = {}; paintForm(); }
+          } else if (t.id === "pt-desc") {
+            ms.values.description = t.value;
+          }
+        });
+        m.body.addEventListener("submit", function (e) { e.preventDefault(); submit(); });
+        m.footer.addEventListener("click", function (e) {
+          if (e.target.closest("[data-cancel]")) m.close();
+          else if (e.target.closest("[data-save]")) submit();
+          else if (e.target.closest("[data-edit]") && ms.type) {
+            ms.mode = "edit";
+            reset();
+            paint();
+            var n = m.body.querySelector("#pt-name");
+            if (n) n.focus();
+          }
+        });
+      }
+
+      /* ---------- Delete confirmation ---------- */
+      function openDelete(s) {
+        var isDeleting = false;
+        var m = ui.modal({
+          title: "Delete Product Type",
+          onBeforeClose: function () { return !isDeleting; },
+          body: html`<p class="text-[0.92rem] text-[var(--foreground)]">Are you sure you want to delete <span class="font-mono font-semibold">${s.name}</span>?</p>`.toString(),
+        });
+        var footer = function () {
+          return ui.button("Cancel", { variant: "outline", disabled: isDeleting, attrs: "data-cancel" }) +
+            ui.button(isDeleting ? icon("Loader2", "w-4 h-4 mr-2 animate-spin") + " Deleting..." : "Delete", { variant: "destructive", disabled: isDeleting, cls: "min-w-[110px]", attrs: "data-ok" });
+        };
+        m.setFooter(footer());
+        m.footer.addEventListener("click", function (e) {
+          if (e.target.closest("[data-cancel]")) m.close();
+          if (e.target.closest("[data-ok]")) {
+            isDeleting = true;
+            m.setFooter(footer());
+            setTimeout(function () {
+              state.productTypes = state.productTypes.filter(function (x) { return x.id !== s.id; });
+              PM.productTypesStore.set(function (prev) { return prev.filter(function (x) { return x.id !== s.id; }); });
+              CRM.toast.success(s.name + " deleted");
+              isDeleting = false;
+              m.close();
+              render();
+            }, 1200);
+          }
+        });
+      }
+
+      /* ---------- Status change confirmation ---------- */
+      function openToggle(s) {
+        var on = s.status === "Active";
+        ui.confirm({
+          tone: on ? "danger" : "primary",
+          title: on ? "Deactivate " + s.name + "?" : "Activate " + s.name + "?",
+          description: on ? "Products of this type can no longer be created or sold. Existing customers are not affected." : "Products of this type can be created and sold again.",
+          confirmLabel: on ? "Deactivate" : "Activate",
+        }).then(function (r) {
+          if (!r) return;
+          var cur = state.productTypes.find(function (x) { return x.id === s.id; }) || s;
+          changeStatus(cur, cur.status === "Active" ? "Inactive" : "Active");
+        });
+      }
+
+      /* ---------- Events ---------- */
+      var byId = function (id) { return state.productTypes.find(function (s) { return s.id === id; }); };
+      root.addEventListener("input", function (e) {
+        if (e.target.getAttribute("data-keep") !== "pt-search") return;
+        state.searchQuery = e.target.value;
+        scheduleDebounce();
+      });
+      root.addEventListener("crm:select", function (e) {
+        var sel = e.target.closest("[data-pt-size]");
+        if (!sel) return;
+        var v = e.detail.value;
+        state.pageSize = v === "All" ? filtered().length || 10 : Number(v);
+        state.page = 1;
+        // The TSX shows String(pageSize) as the value, so "All" displays the resulting number.
+        ui.setSelect(sel, String(state.pageSize));
+        render();
+      });
+      root.addEventListener("click", function (e) {
+        var t;
+        if (e.target.closest("[data-create]")) { openTypeModal("create", null); return; }
+        if ((t = e.target.closest("[data-col-toggle]"))) {
+          ui.columnToggle(t, ALL_COLUMNS, state.activeColumns, function (next) { state.activeColumns = next; render(); });
+          return;
+        }
+        if ((t = e.target.closest("[data-page-go]"))) { if (!t.disabled) { state.page = Number(t.getAttribute("data-page-go")); render(); } return; }
+        if ((t = e.target.closest("[data-row-actions]"))) {
+          var s = byId(t.getAttribute("data-row-actions"));
+          ui.rowActions(t, [
+            { label: "View", icon: "Eye", onSelect: function () { openTypeModal("view", s); } },
+            { label: "Edit", icon: "Pencil", onSelect: function () { openTypeModal("edit", s); } },
+            { label: s.status === "Active" ? "Deactivate" : "Activate", icon: "Power", onSelect: function () { openToggle(s); } },
+            { label: "Delete", icon: "Trash2", danger: true, onSelect: function () { openDelete(s); } },
+          ]);
+          return;
+        }
+        if (e.target.closest("[data-stop]")) return;
+        if ((t = e.target.closest("tr[data-row]"))) openTypeModal("view", byId(t.getAttribute("data-row")));
+      });
+
+      render();
+      scheduleDebounce();
+    });
+  </script>
+</body>
+</html>

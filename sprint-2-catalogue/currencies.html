@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Currencies · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/cicod-app-tokens.css" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/settings-shared.js"></script>
+</head>
+<!-- Legacy flow restored: /crm/currency, its own flat Settings > Business Setup page
+     (previously merged into the "Reference data" hub's Currencies tab). -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/settings/currencies">
+  <div id="page" class="max-w-[1100px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var ui = CRM.ui, cn = CRM.cn, T = ui.T, icon = CRM.icon, esc = CRM.esc;
+      var ST = CRM.lib("mock/settings"), K = CRM.lib("mock/catalogue");
+      var toast = CRM.toast;
+
+      var rowActions = {};
+      function render() {
+        var currencies = ST.currenciesStore.get();
+        var toggle = function (code) {
+          var c = currencies.find(function (x) { return x.code === code; });
+          if (c.enabled) {
+            var u = ST.priceUsage(code);
+            if (u.total > 0) return toast.error(code + " is used by " + u.plans + " plans and " + u.bundles + " bundles. Remove those prices first.");
+            ST.setCurrencyEnabled(code, false); toast.success(code + " turned off");
+          } else {
+            if (c.replacedBy) return toast.error(code + " is no longer a valid currency code. Use " + c.replacedBy + " instead.");
+            ST.setCurrencyEnabled(code, true); toast.success(code + " turned on. It can now be used for prices.");
+          }
+        };
+        rowActions = {};
+        var rows = currencies.map(function (c) {
+          var u = ST.priceUsage(c.code);
+          rowActions[c.code] = [{ label: c.enabled ? "Turn off" : "Turn on", icon: c.enabled ? "PowerOff" : "Power", danger: c.enabled, onSelect: function () { toggle(c.code); } }];
+          return '<tr class="' + T.tr + '">' +
+            ui.td('<div class="' + cn("font-semibold", !c.enabled && "text-[var(--muted-foreground)]") + '"><span class="font-mono mr-2">' + esc(c.code) + "</span>" + esc(c.name) + "</div>" +
+              (c.replacedBy ? '<div class="text-[0.78rem] text-[var(--warning)] font-semibold flex items-center gap-1">' + icon("AlertTriangle", "w-3.5 h-3.5") + " Retired code, replaced by " + esc(c.replacedBy) + "</div>" : "")) +
+            ui.td(esc(c.symbol), "text-[0.95rem]") +
+            ui.td(u.total ? esc(u.plans + " plans · " + u.bundles + " bundles") : '<span class="text-[var(--muted-foreground)]">Not used</span>', "text-[0.88rem]") +
+            ui.td(ui.statusBadge(c.enabled ? "Active" : "Draft", c.enabled ? "On" : "Off")) +
+            ui.actionsTd(ui.rowActionsTrigger('data-ra="' + esc(c.code) + '"', "Actions for " + c.code)) + "</tr>";
+        }).join("");
+
+        var out = ui.pageHeader("Currencies", esc("The currencies CICOD prices plans and bundles in.")) +
+          ui.alert({ tone: "info", cls: "mb-6", title: "Only switched-on currencies can be used for prices",
+            body: "The old CRM listed 119 currencies, all active, including retired codes. Here a currency is switched on only when CICOD sells in it." }) +
+          '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">' +
+          '<div class="w-full overflow-x-auto"><div class="' + T.wrap + '"><table class="' + cn(T.table, "min-w-full border-none shadow-none rounded-none") + '">' +
+          '<thead class="' + T.thead + '"><tr class="' + cn(T.tr, "hover:bg-transparent") + '">' + ui.th("Currency") + ui.th("Symbol") + ui.th("Used by prices") + ui.th("Status") + ui.actionsTh() + "</tr></thead>" +
+          '<tbody class="' + T.tbody + '">' + rows + "</tbody></table></div></div></div>";
+        CRM.render(root, out);
+      }
+
+      root.addEventListener("click", function (e) {
+        var t;
+        if ((t = e.target.closest("[data-ra]"))) { ui.rowActions(t, rowActions[t.getAttribute("data-ra")] || []); return; }
+        if (e.target.closest("[data-stop]")) return;
+      });
+
+      CRM.watch([ST.currenciesStore, K.plansStore, K.bundlesStore], render);
+    });
+  </script>
+</body>
+</html>

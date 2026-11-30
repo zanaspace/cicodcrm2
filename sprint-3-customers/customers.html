@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Customers · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/add-customer-modal.js"></script>
+</head>
+<!-- Next.js: src/app/crm/customer-mgt/customers/page.tsx -> components/CustomersView.tsx, LifecycleProgress.tsx, AddCustomerModal.tsx
+     (route "/crm/customer-mgt/customers"; searchParams: segment, lifecycle, offering, sector, q, page, new=1) -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/customer-mgt/customers">
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, ui = CRM.ui, fmt = CRM.fmt, cn = CRM.cn, esc = CRM.esc;
+      var C = CRM.lib("mock/customers"), K = CRM.lib("mock/catalogue"), S = CRM.lib("mock/settings");
+
+      var ALL_COLUMNS = [
+        { id: "customer", label: "Customer" },
+        { id: "contact", label: "Primary Contact" },
+        { id: "subscription", label: "Bundle / Plan" },
+        { id: "lifecycle", label: "Onboarding" },
+        { id: "health", label: "Health" },
+        { id: "renewal", label: "Next Renewal" },
+        { id: "sector", label: "Sector" },
+        { id: "businessType", label: "Business Type" },
+        { id: "created", label: "Created" },
+        { id: "status", label: "Account Status" },
+      ];
+      var DEFAULT_COLUMNS = ["customer", "subscription", "lifecycle", "health", "renewal"];
+      var ANY = "All";
+      var LIFECYCLE_OPTIONS = [ANY].concat(C.LIFECYCLE_STAGES.map(function (s) { return s.label; }));
+      var OFFERING_OPTIONS = [ANY].concat(K.BUNDLE_GROUPS.map(function (g) { return g.name; }), K.PRODUCTS.map(function (p) { return p.name; }));
+
+      // Local state (React useState); filters live in the URL.
+      var state = { query: CRM.query().get("q") || "", pageSize: 10, activeColumns: DEFAULT_COLUMNS.slice() };
+      var qTimer = null;
+
+      function params() {
+        var p = CRM.query();
+        return {
+          segment: p.get("segment") || "all",
+          lifecycle: p.get("lifecycle") || ANY,
+          offering: p.get("offering") || ANY,
+          sector: p.get("sector") || ANY,
+          page: Number(p.get("page") || 1),
+          q: p.get("q") || "",
+        };
+      }
+
+      /** CustomersView.setParams: "All", segment "all" and page "1" are dropped; any change but paging resets the page. */
+      function setParams(patch) {
+        var out = {};
+        Object.keys(patch).forEach(function (k) {
+          var v = patch[k];
+          out[k] = v === null || v === "" || v === ANY || (k === "segment" && v === "all") || (k === "page" && v === "1") ? null : v;
+        });
+        if (!("page" in patch)) out.page = null;
+        CRM.setParams(out);
+        render();
+      }
+
+      /** <LifecycleProgress stage> */
+      function lifecycleProgress(stage) {
+        var idx = C.LIFECYCLE_STAGES.findIndex(function (s) { return s.id === stage; });
+        var done = idx === C.LIFECYCLE_STAGES.length - 1;
+        return '<div class="flex flex-col gap-1.5 min-w-[150px]" title="' + esc("Step " + (idx + 1) + " of " + C.LIFECYCLE_STAGES.length + ": " + C.lifecycleLabel(stage)) + '">' +
+          '<div class="flex gap-1" aria-hidden="true">' + C.LIFECYCLE_STAGES.map(function (s, i) {
+            return '<span class="h-1.5 flex-1 rounded-full ' + (i <= idx ? (done ? "bg-[var(--success)]" : "bg-[var(--primary)]") : "bg-[var(--muted)]") + '"></span>';
+          }).join("") + "</div>" +
+          '<span class="text-[0.8rem] text-[var(--muted-foreground)] whitespace-nowrap">' + esc(C.lifecycleLabel(stage)) + "</span></div>";
+      }
+
+      function filterSelect(label, value, options, name, width, searchable) {
+        return '<div class="flex flex-col gap-1.5"><span class="text-[0.85rem] font-bold text-[var(--foreground)]">' + esc(label) + "</span>" +
+          ui.select({ ariaLabel: label, value: value, options: options, cls: width + " h-[2.8rem]", searchable: searchable, name: name }) + "</div>";
+      }
+
+      function compute() {
+        var P = params();
+        var customers = C.useCustomers(), plans = K.usePlans(), bundles = K.useBundles();
+        var q = state.query.trim().toLowerCase();
+        var filtered = customers.filter(function (c) {
+          if (q) {
+            var hay = [c.company, c.domain, c.cicod, c.email, c.phone].concat(c.contacts.map(function (x) { return x.name + " " + x.email; })).join(" ").toLowerCase();
+            if (hay.indexOf(q) < 0) return false;
+          }
+          if (P.lifecycle !== ANY) { var st = C.LIFECYCLE_STAGES.find(function (s) { return s.id === c.lifecycle; }); if ((st && st.label) !== P.lifecycle) return false; }
+          if (P.offering !== ANY && C.subscriptionLabel(c.subscription, bundles, plans).group !== P.offering) return false;
+          if (P.sector !== ANY && c.sector !== P.sector) return false;
+          return true;
+        });
+        var counts = {};
+        C.SEGMENTS.forEach(function (s) { counts[s.id] = filtered.filter(function (c) { return s.test(c); }).length; });
+        var seg = C.SEGMENTS.find(function (s) { return s.id === P.segment; }) || C.SEGMENTS[0];
+        var rows = filtered.filter(function (c) { return seg.test(c); });
+        return { P: P, plans: plans, bundles: bundles, counts: counts, rows: rows, pageRows: rows.slice((P.page - 1) * state.pageSize, P.page * state.pageSize) };
+      }
+
+      var show = function (id) { return state.activeColumns.indexOf(id) >= 0; };
+
+      function tableHtml(d) {
+        var h = '<div class="w-full overflow-x-auto"><div class="' + ui.T.wrap + '"><table class="' + cn(ui.T.table, "min-w-full border-none shadow-none rounded-none") + '">' +
+          '<thead class="' + ui.T.thead + '"><tr class="' + cn(ui.T.tr, "hover:bg-transparent") + '">' +
+          ALL_COLUMNS.filter(function (c) { return show(c.id); }).map(function (col) { return ui.th(esc(col.label), "whitespace-nowrap"); }).join("") +
+          ui.actionsTh() + "</tr></thead><tbody class=\"" + ui.T.tbody + '">';
+        if (d.pageRows.length === 0) {
+          h += '<tr class="' + cn(ui.T.tr, "hover:bg-transparent") + '">' + ui.td('<div class="flex flex-col items-center text-center gap-2">' +
+            '<div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center mb-1">' + CRM.icon("Users", "w-5 h-5 text-[var(--primary)]") + "</div>" +
+            '<p class="font-semibold text-[var(--foreground)]">No customers match this view</p>' +
+            '<p class="text-[0.85rem] text-[var(--muted-foreground)]">Try another segment or clear the filters.</p></div>', "py-16", 'colspan="' + (state.activeColumns.length + 1) + '"') + "</tr>";
+        } else {
+          d.pageRows.forEach(function (c) {
+            var sub = C.subscriptionLabel(c.subscription, d.bundles, d.plans);
+            var health = C.getHealth(c);
+            var contact = c.contacts[0];
+            var s = c.subscription;
+            h += '<tr data-row-href="' + esc(c.cicod) + '" class="' + cn(ui.T.tr, "cursor-pointer group") + '">';
+            if (show("customer")) h += ui.td(html`<a href="${CRM.href("/crm/customer-mgt/customers/" + c.cicod)}" data-stop class="font-semibold text-[var(--foreground)] group-hover:text-[var(--primary)] transition-colors">${c.company}</a>
+              <div class="text-[0.8rem] text-[var(--muted-foreground)] mt-0.5"><span class="font-mono">#${c.cicod}</span> · ${contact ? contact.name : c.domain + ".cicod.com"}</div>`, "whitespace-nowrap");
+            if (show("contact")) h += ui.td(html`<div class="font-medium">${contact ? contact.name : "—"}</div><div class="text-[0.8rem] text-[var(--muted-foreground)] mt-0.5">${contact && contact.email}</div>`, "whitespace-nowrap");
+            if (show("subscription")) h += ui.td(html`<div class="font-medium max-w-[240px] truncate" title="${sub.group + " · " + sub.name}">${sub.name}</div>
+              <div class="text-[0.8rem] text-[var(--muted-foreground)] mt-0.5 max-w-[240px] truncate">${sub.group} · ${fmt.formatMoney(C.monthlyValue(c, d.bundles, d.plans))}/mo</div>`, "whitespace-nowrap");
+            if (show("lifecycle")) h += ui.td(lifecycleProgress(c.lifecycle));
+            if (show("health")) h += ui.td(ui.statusBadge(health.id, health.label));
+            if (show("renewal")) h += ui.td(html`<div class="font-medium">${fmt.formatDate(s.trialEndsAt || s.renewsAt)}</div>
+              <div class="text-[0.8rem] text-[var(--muted-foreground)] mt-0.5">${s.trialEndsAt ? "Trial ends " : ""}${fmt.formatRelative(s.trialEndsAt || s.renewsAt)}</div>`, "whitespace-nowrap");
+            if (show("sector")) h += ui.td(esc(c.sector), "whitespace-nowrap");
+            if (show("businessType")) h += ui.td(esc(c.businessType), "whitespace-nowrap text-[0.85rem] text-[var(--muted-foreground)]");
+            if (show("created")) h += ui.td(esc(fmt.formatDate(c.createdAt)), "whitespace-nowrap text-[0.85rem] text-[var(--muted-foreground)]");
+            if (show("status")) h += ui.td(ui.statusBadge(c.status));
+            h += ui.actionsTd(ui.rowActionsTrigger('data-row-actions="' + esc(c.cicod) + '"', "Actions for " + c.company));
+            h += "</tr>";
+          });
+        }
+        h += "</tbody></table></div></div>";
+        h += ui.pagination({ page: d.P.page, pageSize: state.pageSize, total: d.rows.length });
+        return h;
+      }
+
+      function render() {
+        var d = compute(), P = d.P;
+        var SECTOR_OPTIONS = [ANY].concat(Object.keys(S.useSectors()));
+        var hasFilters = !!state.query || P.lifecycle !== ANY || P.offering !== ANY || P.sector !== ANY;
+
+        var out = ui.pageHeader("Customers", "Find a customer, check their health and act on renewals, trials and onboarding.",
+          ui.button("Export", { variant: "outline", icon: "Download", attrs: "data-export" }) +
+          ui.button("New Customer", { variant: "default", icon: "Plus", attrs: "data-new-customer" }));
+
+        // Segments: saved views ops works from every day (style guide "Segments")
+        out += '<div role="tablist" aria-label="Customer segments" class="flex items-center bg-[var(--muted)] p-1.5 rounded-lg w-full gap-1 overflow-x-auto mb-6">' +
+          C.SEGMENTS.map(function (s) {
+            var active = P.segment === s.id;
+            var count = d.counts[s.id] || 0;
+            var alert = (s.id === "overdue" || s.id === "trial_ending") && count > 0;
+            return '<button type="button" role="tab" data-segment="' + s.id + '" aria-selected="' + active + '" class="px-4 py-2 rounded-md font-heading font-semibold text-[0.85rem] transition-all whitespace-nowrap flex items-center gap-2 ' +
+              (active ? "bg-[var(--card)] text-[var(--foreground)] shadow-sm" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]") + '">' + esc(s.label) +
+              '<span class="min-w-6 px-1.5 py-0.5 rounded-full text-[0.72rem] font-bold ' +
+              (alert ? "bg-[rgba(239,68,68,.12)] text-[var(--destructive)]" : active ? "bg-[var(--accent)] text-[var(--accent-foreground)]" : "bg-[var(--card)]/60 text-[var(--muted-foreground)]") + '">' + count + "</span></button>";
+          }).join("") + "</div>";
+
+        out += '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm flex flex-col">' +
+          '<div class="p-6 flex items-end justify-between gap-4 flex-wrap border-b border-[var(--border)] bg-[var(--card)] rounded-t-xl"><div class="flex items-end gap-4 flex-wrap">' +
+          '<div class="flex flex-col gap-1.5"><label for="customer-search" class="text-[0.85rem] font-bold text-[var(--foreground)]">Global Search</label><div class="relative w-[280px]">' +
+          CRM.icon("Search", "absolute left-3 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-[var(--muted-foreground)]") +
+          '<input id="customer-search" type="search" value="' + esc(state.query) + '" placeholder="Name, domain, CICOD #, email or phone" class="w-full h-[2.8rem] pl-10 pr-4 rounded-[8px] border-[1.5px] border-[var(--input)] bg-[var(--card)] text-[var(--foreground)] text-[0.95rem] focus:outline-none focus:border-[var(--ring)] transition-colors" /></div></div>' +
+          filterSelect("Onboarding", P.lifecycle, LIFECYCLE_OPTIONS, "lifecycle", "w-[170px]") +
+          filterSelect("Bundle group / Product", P.offering, OFFERING_OPTIONS, "offering", "w-[200px]") +
+          filterSelect("Sector", P.sector, SECTOR_OPTIONS, "sector", "w-[160px]", true) +
+          (hasFilters ? '<button type="button" data-clear-filters class="h-[2.8rem] px-2 text-[0.85rem] font-semibold text-[var(--primary)] hover:text-[var(--accent-foreground)] flex items-center gap-1">' + CRM.icon("X", "w-4 h-4") + " Clear filters</button>" : "") +
+          "</div>" + ui.columnToggleButton("data-column-toggle") + "</div>" +
+          '<div id="cv-table">' + tableHtml(d) + "</div></div>";
+
+        CRM.render(root, out);
+      }
+      function renderTable() { CRM.render(CRM.$("#cv-table", root), tableHtml(compute())); }
+
+      var open = function (cicod, tab) { CRM.go("/crm/customer-mgt/customers/" + cicod + (tab ? "?tab=" + tab : "")); };
+
+      // Search filters instantly from local state; the URL is updated after a short pause.
+      root.addEventListener("input", function (e) {
+        if (e.target.id !== "customer-search") return;
+        state.query = e.target.value;
+        render();
+        clearTimeout(qTimer);
+        qTimer = setTimeout(function () { if (state.query !== params().q) setParams({ q: state.query }); }, 300);
+      });
+
+      root.addEventListener("crm:select", function (e) {
+        if (e.target.closest("[data-page-size]")) { state.pageSize = Number(e.detail.value); setParams({ page: null }); return; }
+        var n = e.detail.name;
+        if (n === "lifecycle" || n === "offering" || n === "sector") { var p = {}; p[n] = e.detail.value; setParams(p); }
+      });
+
+      root.addEventListener("click", function (e) {
+        var t;
+        if (e.target.closest("[data-export]")) { var n = compute().rows.length; CRM.toast.success("Exported " + n + " customer" + (n === 1 ? "" : "s") + " from the current view"); return; }
+        if (e.target.closest("[data-new-customer]")) { openAdd(); return; }
+        if ((t = e.target.closest("[data-segment]"))) { setParams({ segment: t.getAttribute("data-segment") }); return; }
+        if (e.target.closest("[data-clear-filters]")) { state.query = ""; clearTimeout(qTimer); setParams({ q: null, lifecycle: null, offering: null, sector: null }); return; }
+        if ((t = e.target.closest("[data-column-toggle]"))) {
+          ui.columnToggle(t, ALL_COLUMNS, state.activeColumns, function (next) { state.activeColumns = next; renderTable(); });
+          return;
+        }
+        if ((t = e.target.closest("[data-page-go]"))) { if (!t.disabled) setParams({ page: t.getAttribute("data-page-go") }); return; }
+        if ((t = e.target.closest("[data-row-actions]"))) {
+          var c = C.useCustomers().find(function (x) { return x.cicod === t.getAttribute("data-row-actions"); });
+          ui.rowActions(t, [
+            { label: "Open customer", icon: "Eye", onSelect: function () { open(c.cicod); } },
+            { label: "Create ticket", icon: "Ticket", onSelect: function () { open(c.cicod, "tickets"); } },
+            { label: "Copy CICOD number", icon: "Copy", onSelect: function () { if (navigator.clipboard) navigator.clipboard.writeText(c.cicod).catch(function () {}); CRM.toast.success("Copied #" + c.cicod); } },
+            { label: "Open tenant", icon: "ExternalLink", onSelect: function () { window.open("https://" + c.domain + ".cicod.com", "_blank", "noopener"); } },
+          ]);
+          return;
+        }
+        if (e.crmStop || e.target.closest("[data-stop]")) return;
+        if ((t = e.target.closest("[data-row-href]"))) open(t.getAttribute("data-row-href"));
+      });
+
+      // useUrlFlag("new"): ?new=1 opens the wizard; closing it removes the flag.
+      var addOpen = false;
+      function openAdd() {
+        if (addOpen) return;
+        addOpen = true;
+        CRM.setParams({ new: 1 });
+        CRM.addCustomerModal.open({ onClose: function () { addOpen = false; CRM.setParams({ new: null }); } });
+      }
+
+      CRM.watch([C.customersStore, K.plansStore, K.bundlesStore, S.sectorsStore], render);
+      if (CRM.query().get("new") === "1") openAdd();
+    });
+  </script>
+</body>
+</html>

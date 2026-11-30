@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Roles &amp; permissions · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/editor.js"></script>
+  <script src="../assets/js/shared/settings-shared.js"></script>
+</head>
+<!-- Next.js: src/app/crm/settings/roles/page.tsx -> src/app/crm/settings/components/RolesView.tsx  (route "/crm/settings/roles"; ?role=<id> selects a role) -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/settings/roles">
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, raw = CRM.raw, esc = CRM.esc, ui = CRM.ui, cn = CRM.cn;
+      var S = CRM.lib("mock/settings"), fmt = CRM.fmt;
+      var inputClass = CRM.editor.inputClass;
+
+      var draft = null; // Role being edited (not saved yet)
+
+      function derive() {
+        var roles = S.useRoles(), users = S.useUsers();
+        var selectedId = CRM.query().get("role") || roles[0].id;
+        var saved = roles.find(function (r) { return r.id === selectedId; });
+        var role = draft || saved || roles[0];
+        var isNew = !!draft && !roles.some(function (r) { return r.id === draft.id; });
+        var holders = function (id) { return users.filter(function (u) { return u.roleId === id && u.status !== "Deactivated"; }); };
+        var changes = saved && draft ? S.accessChanges(saved.access, draft.access) : [];
+        var renamed = !!(saved && draft && saved.name !== draft.name);
+        var nameError = !role.name.trim() ? "Give the role a name" : roles.some(function (r) { return r.id !== role.id && S.sameName(r.name, role.name); }) ? "Another role has this name" : "";
+        var dirty = isNew || changes.length > 0 || renamed || !!(saved && draft && saved.description !== draft.description);
+        return { roles: roles, saved: saved, role: role, isNew: isNew, holders: holders, changes: changes, renamed: renamed, nameError: nameError, dirty: dirty };
+      }
+
+      function select(id) { draft = null; CRM.setParams({ role: id }); render(); }
+      function edit(p) { var s = derive(); draft = Object.assign({}, s.role, p); render(); }
+      function setAccess(m, a) { var s = derive(); var access = Object.assign({}, s.role.access); access[m] = a; edit({ access: access }); }
+      function startCopy(from) { draft = Object.assign({}, from, { id: fmt.newId("role"), name: from.name + " (copy)", builtIn: false, locked: false }); render(); }
+      function startNew() {
+        var access = {};
+        S.MODULES.forEach(function (m) { access[m.id] = "view"; });
+        draft = { id: fmt.newId("role"), name: "New role", description: "", builtIn: false, access: access };
+        render();
+      }
+      function commit() {
+        var s = derive();
+        var r = Object.assign({}, s.role, { name: s.role.name.trim(), description: s.role.description.trim() });
+        S.saveRole(r);
+        CRM.toast.success(s.isNew ? r.name + " role created" : r.name + " role saved");
+        draft = null;
+        CRM.setParams({ role: r.id });
+        render();
+      }
+
+      function render() {
+        var s = derive(), role = s.role, roles = s.roles, isNew = s.isNew, holders = s.holders;
+        var n = holders(role.id).length;
+
+        var out = ui.pageHeader("Roles &amp; permissions", "A role decides what its people can see and change in each part of the CRM.",
+          ui.button("New role", { icon: "Plus", attrs: 'data-action="new"' }));
+
+        var list = roles.concat(isNew && draft ? [draft] : []);
+        var nav = html`<nav aria-label="Roles" class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">
+          <ul class="m-0 p-0 list-none divide-y divide-[var(--border)]">${list.map(function (r) {
+            var active = r.id === role.id;
+            var k = holders(r.id).length;
+            return html`<li>
+              <button type="button" data-select-role="${r.id}"${active ? raw(' aria-current="true"') : ""} class="${cn("w-full text-left px-5 py-4 transition-colors", active ? "bg-[var(--accent)]" : "hover:bg-[var(--background)]")}">
+                <span class="flex items-center justify-between gap-2">
+                  <span class="font-heading font-bold text-[0.92rem] flex items-center gap-1.5">${r.locked ? raw(CRM.icon("Lock", "w-3.5 h-3.5 text-[var(--muted-foreground)]")) : ""}${r.name}</span>
+                  <span class="text-[0.75rem] font-semibold text-[var(--muted-foreground)] flex items-center gap-1">${raw(CRM.icon("Users", "w-3.5 h-3.5"))}${k}</span>
+                </span>
+                <span class="block text-[0.78rem] text-[var(--muted-foreground)] mt-0.5 line-clamp-2">${r.description || "No description yet"}</span>
+                ${!r.builtIn ? raw(ui.badge(draft && r.id === draft.id && isNew ? "Not saved" : "Custom", "info", "mt-2")) : ""}
+              </button>
+            </li>`;
+          })}</ul>
+        </nav>`;
+
+        var head = role.builtIn
+          ? html`<div>
+              <h2 class="text-[1.15rem] font-heading font-extrabold m-0 flex items-center gap-2">${role.name}${raw(ui.badge("Built-in", "muted"))}</h2>
+              <p class="text-[0.85rem] text-[var(--muted-foreground)] m-0 mt-1">${role.description}</p>
+            </div>`
+          : html`<div class="grid grid-cols-[1fr_2fr] gap-3">
+              <label class="flex flex-col gap-1"><span class="text-[0.8rem] font-bold">Role name</span>
+                <input id="role-name" aria-label="Role name" class="${inputClass}" value="${role.name}" />
+                ${s.nameError ? html`<span class="text-[0.75rem] text-[var(--destructive)]">${s.nameError}</span>` : ""}
+              </label>
+              <label class="flex flex-col gap-1"><span class="text-[0.8rem] font-bold">Description</span>
+                <input id="role-desc" aria-label="Description" class="${inputClass}" value="${role.description}" placeholder="Who is this role for?" />
+              </label>
+            </div>`;
+
+        var unsaved = s.changes.length + (s.renamed ? 1 : 0);
+        var section = html`<section class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden" aria-label="${role.name + " permissions"}">
+          <div class="px-6 py-5 border-b border-[var(--border)] bg-[var(--background)] flex items-start justify-between gap-6">
+            <div class="flex-1 min-w-0 flex flex-col gap-3">
+              ${head}
+              <p class="m-0 text-[0.82rem] text-[var(--muted-foreground)]">
+                ${n} ${n === 1 ? "person has" : "people have"} this role.${" "}
+                ${n > 0 ? html`<a href="${CRM.href("/crm/settings/users?role=" + encodeURIComponent(role.name))}" class="font-semibold text-[var(--primary)]">See who</a>` : ""}
+              </p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              ${!isNew ? raw(ui.button("Copy", { variant: "outline", size: "sm", icon: "Copy", iconCls: "w-4 h-4 mr-1.5", attrs: 'data-action="copy"' })) : ""}
+              ${!role.builtIn && !isNew ? raw(ui.button("Delete", { variant: "outline", size: "sm", icon: "Trash2", iconCls: "w-4 h-4 mr-1.5", attrs: 'data-action="delete"' })) : ""}
+            </div>
+          </div>
+
+          ${role.locked ? raw('<div class="px-6 pt-5">' + ui.alert({ tone: "info", title: "Admin can't be edited", body: "Admins always have full access, so there is always someone who can manage users and fix permissions." }) + "</div>") : ""}
+
+          <div class="p-6">
+            <table class="w-full border-collapse text-[0.88rem]">
+              <thead>
+                <tr>
+                  <th class="text-left py-2 pr-4 font-heading text-[0.78rem] uppercase tracking-wider text-[var(--muted-foreground)]">Area</th>
+                  ${S.ACCESS_LEVELS.map(function (l) {
+                    return html`<th class="py-2 px-2 text-center w-[120px]">
+                      <span class="block font-heading text-[0.78rem] uppercase tracking-wider text-[var(--muted-foreground)]">${l.label}</span>
+                      <span class="block text-[0.7rem] font-normal text-[var(--muted-foreground)] normal-case">${l.hint}</span>
+                    </th>`;
+                  })}
+                </tr>
+              </thead>
+              <tbody>
+                ${S.MODULES.map(function (m) {
+                  return html`<tr class="border-t border-[var(--border)]">
+                    <td class="py-3 pr-4">
+                      <div class="font-semibold">${m.label}</div>
+                      <div class="text-[0.75rem] text-[var(--muted-foreground)]">Full also allows: ${m.full.toLowerCase()}</div>
+                    </td>
+                    ${S.ACCESS_LEVELS.map(function (l) {
+                      var on = role.access[m.id] === l.id;
+                      return html`<td class="py-3 px-2 text-center">
+                        <button type="button" role="radio" aria-checked="${String(on)}" aria-label="${m.label + ": " + l.label}" data-access="${m.id + "|" + l.id}"${role.locked ? raw(" disabled") : ""}
+                          class="${cn("w-6 h-6 rounded-full border-2 inline-flex items-center justify-center transition-colors disabled:cursor-not-allowed",
+                            on ? "border-[var(--primary)] bg-[var(--primary)]" : "border-[var(--input)] hover:border-[var(--primary)]", role.locked && !on && "opacity-40")}">
+                          ${on ? raw('<span class="w-2 h-2 rounded-full bg-[var(--primary-foreground)]"></span>') : ""}
+                        </button>
+                      </td>`;
+                    })}
+                  </tr>`;
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          ${!role.locked ? html`<div class="px-6 py-4 border-t border-[var(--border)] bg-[var(--background)] flex items-center justify-between gap-4">
+            <span class="text-[0.82rem] text-[var(--muted-foreground)]">${s.dirty ? (isNew ? "New role, not saved yet" : unsaved + " unsaved change" + (unsaved === 1 ? "" : "s")) : "No changes"}</span>
+            <div class="flex gap-2">
+              ${s.dirty ? raw(ui.button("Discard", { variant: "outline", attrs: 'data-action="discard"' })) : ""}
+              ${raw(ui.button(isNew ? "Create role" : "Save changes", { icon: "Save", disabled: !s.dirty || !!s.nameError, attrs: 'data-action="save"' }))}
+            </div>
+          </div>` : ""}
+        </section>`;
+
+        out += html`<div class="grid grid-cols-[320px_1fr] gap-6 items-start">${nav}${section}</div>`;
+        CRM.render(root, out);
+      }
+
+      root.addEventListener("click", function (e) {
+        var t;
+        if ((t = e.target.closest("[data-select-role]"))) {
+          var id = t.getAttribute("data-select-role");
+          var s = derive();
+          if (draft && id === draft.id && s.isNew) return;
+          select(id);
+          return;
+        }
+        if ((t = e.target.closest("[data-access]"))) { var p = t.getAttribute("data-access").split("|"); setAccess(p[0], p[1]); return; }
+        if (!(t = e.target.closest("[data-action]"))) return;
+        var a = t.getAttribute("data-action"), s2 = derive(), role = s2.role, n = s2.holders(role.id).length;
+        if (a === "new") startNew();
+        else if (a === "copy") startCopy(s2.saved || role);
+        else if (a === "delete") {
+          if (n) { CRM.toast.error("Move its " + n + " people to another role first"); return; }
+          ui.confirm({ tone: "danger", icon: "Trash2", title: "Delete the " + role.name + " role?", description: "Nobody has this role, so no one loses access.", confirmLabel: "Delete role" })
+            .then(function (r) {
+              if (!r) return;
+              S.deleteRole(role.id);
+              CRM.toast.success(role.name + " role deleted");
+              select(S.useRoles()[0].id);
+            });
+        } else if (a === "discard") {
+          draft = null;
+          if (s2.isNew) select(s2.roles[0].id); else render();
+        } else if (a === "save") {
+          if (s2.isNew || n === 0) { commit(); return; }
+          ui.confirm({
+            icon: "ShieldCheck",
+            title: "Change what " + role.name + " can do?",
+            description: esc("This applies straight away to the " + n + " " + (n === 1 ? "person" : "people") + " with this role."),
+            impact: (s2.renamed && s2.saved ? ["Renamed from " + s2.saved.name] : []).concat(s2.changes),
+            confirmLabel: "Save changes",
+          }).then(function (r) { if (r) commit(); });
+        }
+      });
+      root.addEventListener("input", function (e) {
+        if (e.target.id === "role-name") edit({ name: e.target.value });
+        else if (e.target.id === "role-desc") edit({ description: e.target.value });
+      });
+
+      CRM.watch([S.rolesStore, S.usersStore], render);
+    });
+  </script>
+</body>
+</html>

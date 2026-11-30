@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bundle Groups · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/cicod-app-tokens.css" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/crud-list.js"></script>
+</head>
+<!-- Next.js: src/app/crm/product-management/bundle-groups/page.tsx + components/BundleGroupModal.tsx  (route "/crm/product-management/bundle-groups") -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/product-management/bundle-groups">
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var ui = CRM.ui, esc = CRM.esc, CL = CRM.crudList;
+      var CURRENT_USER = "Adeola Adesina";
+
+      var ALL_COLUMNS = [
+        { id: "select", label: "" },
+        { id: "name", label: "Bundle Group Name" },
+        { id: "key", label: "Group Key" },
+        { id: "description", label: "Description" },
+        { id: "createdBy", label: "Created By" },
+        { id: "createdTime", label: "Created Time" },
+        { id: "updatedBy", label: "Updated By" },
+        { id: "updatedTime", label: "Updated Time" },
+        { id: "status", label: "Status" },
+      ];
+
+      var INITIAL_GROUPS = [
+        { id: "bg-1", name: "NIPOST", key: "nipost_bundles", description: "for NIPOST project", createdBy: "Adeola Adesina", createdTime: "06-03-2024 09:52:59 AM", updatedBy: "", updatedTime: "", status: "Active" },
+        { id: "bg-2", name: "CICOD Enterprise", key: "cicod_enterprise", description: "This is a bundle group for CICOD Enterprise Product", createdBy: "Williams Tomita", createdTime: "07-09-2020 12:56:17 PM", updatedBy: "", updatedTime: "", status: "Active" },
+      ];
+
+      var searchField = "Select Filter"; // never changed in the TSX (no field picker is rendered)
+
+      /* BundleGroupModal.tsx */
+      var openModal = CL.recordModal({
+        title: function (mode) { return mode === "view" ? "Bundle Group Details" : mode === "edit" ? "Edit Bundle Group" : "Create Bundle Group"; },
+        maxWidth: function (mode) { return mode === "view" ? "max-w-2xl" : "max-w-md"; },
+        empty: { name: "", key: "", description: "" },
+        fromRow: function (g) { return { name: g.name, key: g.key, description: g.description }; },
+        validate: function (v, g) {
+          var next = {};
+          var others = list.state.rows.filter(function (s) { return s.id !== (g && g.id); });
+          if (!v.name.trim()) next.name = "Name is required";
+          if (!v.key.trim()) next.key = "Key is required";
+          else if (others.some(function (s) { return s.key === v.key.trim(); })) next.key = "This key is already in use";
+          return next;
+        },
+        clean: function (v) { return Object.assign({}, v, { name: v.name.trim(), key: v.key.trim(), description: v.description.trim() }); },
+        viewBody: function (g) {
+          return '<div class="flex items-start justify-between gap-4 pb-5 mb-5 border-b border-[var(--border)]"><div>' +
+            '<h3 class="text-[1.15rem] font-heading font-bold text-[var(--foreground)] m-0">' + esc(g.name) + "</h3>" +
+            '<span class="inline-block mt-1.5 font-mono text-[0.8rem] px-2 py-0.5 rounded bg-[var(--muted)] text-[var(--muted-foreground)]">' + esc(g.key) + "</span></div>" +
+            ui.badge(esc(g.status), g.status === "Active" ? "success" : "destructive") + "</div>" +
+            '<div class="grid grid-cols-2 gap-x-6 gap-y-5">' +
+            CL.field("Description", g.description ? esc(g.description) : '<span class="text-[var(--muted-foreground)]">—</span>', true) +
+            CL.field("Created By", esc(g.createdBy)) + CL.field("Created Time", esc(g.createdTime)) +
+            CL.field("Updated By", esc(g.updatedBy)) + CL.field("Updated Time", esc(g.updatedTime)) + "</div>";
+        },
+        formBody: function (v, e) {
+          return '<form class="flex flex-col gap-5">' +
+            CL.textInput({ id: "bg-name", field: "name", label: "Bundle Group Name", required: true, placeholder: "Enter name", value: v.name, error: e.name, autofocus: true }) +
+            CL.textInput({ id: "bg-key", field: "key", label: "Key", required: true, placeholder: "Enter key", value: v.key, error: e.key }) +
+            CL.textarea({ id: "bg-desc", field: "description", label: "Description", placeholder: "Enter description", value: v.description }) +
+            '<button type="submit" class="hidden" aria-hidden="true" tabindex="-1"></button></form>';
+        },
+        onSubmit: function (values, mode, g) {
+          if (mode === "edit" && g) {
+            list.update(g.id, values);
+            CRM.toast.success("Bundle group updated successfully!");
+          } else {
+            list.add(Object.assign({ id: "bg-" + Date.now() }, values, { createdBy: CURRENT_USER, createdTime: CL.formatNow(), updatedBy: "", updatedTime: "", status: "Active" }));
+            CRM.toast.success("Bundle group created successfully!");
+          }
+        },
+      });
+
+      var td = ui.td;
+      var list = CL.mount({
+        root: root,
+        currentUser: CURRENT_USER,
+        title: "Bundle Groups",
+        createLabel: "Create Bundle Group",
+        columns: ALL_COLUMNS,
+        rows: INITIAL_GROUPS,
+        debounce: 250,
+        skeletonOnType: false, // "the skeleton shows on first load, not on every keystroke"
+        emptyText: "No bundle groups found",
+        filter: function (pt, q) {
+          switch (searchField) {
+            case "Bundle Group Name": return pt.name.toLowerCase().includes(q);
+            case "Group Key": return pt.key.toLowerCase().includes(q);
+            case "Description": return pt.description.toLowerCase().includes(q);
+            case "Created By": return pt.createdBy.toLowerCase().includes(q);
+            default:
+              return pt.name.toLowerCase().includes(q) || pt.key.toLowerCase().includes(q) || pt.description.toLowerCase().includes(q);
+          }
+        },
+        rowClick: function (s) { openModal("view", s); },
+        cell: function (id, s) {
+          switch (id) {
+            case "name": return td(esc(s.name), "text-[var(--foreground)] whitespace-nowrap font-medium");
+            case "key": return td(esc(s.key), "text-[var(--foreground)] whitespace-nowrap");
+            case "description": return td('<span class="line-clamp-2 w-[220px]" title="' + esc(s.description) + '">' + esc(s.description || "-") + "</span>", "text-[0.85rem] text-[var(--foreground)]");
+            case "createdBy": return td(esc(s.createdBy), "text-[var(--foreground)] whitespace-nowrap");
+            case "createdTime": return td(esc(s.createdTime), "text-[0.85rem] text-[var(--foreground)] whitespace-nowrap");
+            case "updatedBy": return td(esc(s.updatedBy || "-"), "text-[var(--foreground)] whitespace-nowrap");
+            case "updatedTime": return td(esc(s.updatedTime || "-"), "text-[0.85rem] text-[var(--foreground)] whitespace-nowrap");
+            case "status": return CL.statusCell(s.status);
+          }
+          return "";
+        },
+        menu: "shared",
+        menuLabel: function (s) { return "Actions for " + s.name; },
+        menuItems: function (s) {
+          return [
+            { label: "View", icon: "Eye", onSelect: function () { openModal("view", s); } },
+            { label: "Edit", icon: "Pencil", onSelect: function () { openModal("edit", s); } },
+            { label: "Delete", icon: "Trash2", danger: true, onSelect: function () { list.askDelete(s); } },
+          ];
+        },
+        openModal: function (mode, row) { openModal(mode, row); },
+        deleteTitle: "Delete Bundle Group",
+        nameOf: function (s) { return s.name; },
+      });
+    });
+  </script>
+<script>
+(function(){
+  var T = new URLSearchParams(location.search).get("t");
+  var log = function(){ console.log("TEST " + Array.prototype.join.call(arguments, " ")); };
+  var $ = function(s){ return document.querySelector(s); };
+  window.addEventListener("error", function(e){ log("ERR", e.message); });
+  setTimeout(function(){
+    log("rows", document.querySelectorAll("tr[data-row-id]").length);
+    if (T === "errors") { $("[data-create]").click(); setTimeout(function(){ $("[data-save]").click(); log("errs", document.querySelectorAll('[role=dialog] .text-\[0\.75rem\].text-\[var\(--destructive\)\]').length); }, 50); }
+    if (T === "menu") { var b = $("[data-local-actions]") || $("[data-row-actions]"); b.click(); setTimeout(function(){ log("menu", document.body.lastElementChild.textContent); }, 50); }
+    if (T === "view") { var v = $("[data-act=view]") || $("tr[data-row-id] td:nth-child(2)"); v.click(); setTimeout(function(){ log("view", $("[role=dialog] h2").textContent); }, 50); }
+    if (T === "edit") { var v = $("[data-act=view]") || $("tr[data-row-id] td:nth-child(2)"); v.click(); setTimeout(function(){ $("[data-edit]").click(); log("edit", $("[role=dialog] h2").textContent, document.activeElement __INJ____INJ__ document.activeElement.id); }, 50); }
+    if (T === "create") {
+      $("[data-create]").click();
+      setTimeout(function(){
+        document.querySelectorAll("[role=dialog] input[data-field]").forEach(function(i){ i.value = "ZZ" + i.id; i.dispatchEvent(new Event("input", {bubbles:true})); });
+        document.querySelectorAll("[role=dialog] [data-select]").forEach(function(s){ var opts = JSON.parse(s.getAttribute("data-options")); s.querySelector("[data-select-trigger]").click(); s.querySelector('[data-option]:last-child').click(); });
+        $("[data-save]").click();
+        setTimeout(function(){ log("after-save rows", document.querySelectorAll("tr[data-row-id]").length, document.querySelector("tr[data-row-id]").textContent.slice(0,120)); }, 1400);
+      }, 50);
+    }
+    if (T === "search") { var i = $("#crud-search"); i.value = "zzzz"; i.dispatchEvent(new Event("input",{bubbles:true})); setTimeout(function(){ log("search", $("[data-table-area]").textContent.slice(0,100), document.activeElement.id); }, 900); }
+    if (T === "cols") { $("[data-col-toggle]").click(); var c = document.querySelectorAll("[data-col]"); c[2].click(); log("cols", document.querySelectorAll("thead th").length, !!document.querySelector("[data-col]")); }
+    if (T === "delete") { var b = $("[data-local-actions]") || $("[data-row-actions]"); b.click(); setTimeout(function(){ var it = document.body.lastElementChild.querySelectorAll("button"); it[it.length-1].click(); $("[data-ok]").click(); setTimeout(function(){ log("after-del", document.querySelectorAll("tr[data-row-id]").length); }, 1300); }, 50); }
+  }, 1400);
+})();
+</script>
+</body>
+</html>

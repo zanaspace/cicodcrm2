@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bundle Offers · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/crud-list.js"></script>
+  <script src="../assets/js/shared/product-management-data.js"></script>
+</head>
+<!-- Next.js: src/app/crm/product-management/offers/bundles/page.tsx + components/BundleOfferModal.tsx  (route "/crm/product-management/offers/bundles")
+     Restored to the sidebar (Product Management ▸ Offers); create/edit moved to a separate 5-step editor (bundle-offer-editor.html). -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/product-management/offers/bundles">
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var ui = CRM.ui, esc = CRM.esc, CL = CRM.crudList, PM = CRM.pm;
+      var CURRENT_USER = "Adeola Adesina";
+
+      var ALL_COLUMNS = [
+        { id: "bundleCode", label: "Bundle Code" },
+        { id: "bundleName", label: "Bundle Name" },
+        { id: "bundleGroup", label: "Bundle Group" },
+        { id: "tenantType", label: "Tenant Type" },
+        { id: "subscriptionType", label: "Subscription Type" },
+        { id: "createdBy", label: "Created By" },
+        { id: "createdTime", label: "Created Time" },
+        { id: "webVisibility", label: "Web Visibility" },
+        { id: "status", label: "Status" },
+      ];
+
+      var searchField = "Select Filter"; // never changed in the TSX (no field picker is rendered)
+
+      function changeStatus(s, status) {
+        if (status === s.status) return;
+        list.update(s.id, { status: status });
+        PM.bundleOffersStore.set(function (prev) { return prev.map(function (x) { return x.id === s.id ? Object.assign({}, x, { status: status }) : x; }); });
+        CRM.toast.success(s.bundleName + " is now " + status.toLowerCase());
+      }
+      function toggleVisibility(s) {
+        var next = !s.webVisibility;
+        list.update(s.id, { webVisibility: next });
+        PM.bundleOffersStore.set(function (prev) { return prev.map(function (x) { return x.id === s.id ? Object.assign({}, x, { webVisibility: next }) : x; }); });
+        CRM.toast.success("Web visibility for " + s.bundleName + " turned " + (next ? "ON" : "OFF"));
+      }
+
+      var td = ui.td;
+      var list = CL.mount({
+        root: root,
+        currentUser: CURRENT_USER,
+        title: "Bundle Offers",
+        createLabel: "Create Bundle Offer",
+        columns: ALL_COLUMNS,
+        rows: PM.useBundleOffers(),
+        debounce: 600,
+        skeletonOnType: true,
+        emptyText: "No bundle offers found",
+        filter: function (pt, q) {
+          switch (searchField) {
+            case "Bundle Code": return pt.bundleCode.toLowerCase().includes(q);
+            case "Bundle Name": return pt.bundleName.toLowerCase().includes(q);
+            case "Bundle Group": return pt.bundleGroup.toLowerCase().includes(q);
+            case "Tenant Type": return pt.tenantType.toLowerCase().includes(q);
+            default:
+              return pt.bundleName.toLowerCase().includes(q) || pt.bundleCode.toLowerCase().includes(q) || pt.bundleGroup.toLowerCase().includes(q);
+          }
+        },
+        cell: function (id, s) {
+          switch (id) {
+            case "bundleCode": return td(esc(s.bundleCode), "text-[var(--foreground)] whitespace-nowrap font-medium");
+            case "bundleName": return td(esc(s.bundleName), "text-[var(--primary)] font-semibold whitespace-nowrap cursor-pointer hover:underline", 'data-act="view" data-id="' + esc(s.id) + '"');
+            case "bundleGroup": return td(esc(s.bundleGroup), "text-[var(--foreground)] whitespace-nowrap");
+            case "tenantType": return td(esc(s.tenantType), "text-[var(--foreground)] whitespace-nowrap");
+            case "subscriptionType": return td(esc(s.subscriptionType), "text-[var(--foreground)] whitespace-nowrap");
+            case "createdBy": return td(esc(s.createdBy), "text-[var(--foreground)] whitespace-nowrap");
+            case "createdTime": return td(esc(s.createdTime), "text-[0.85rem] text-[var(--foreground)] whitespace-nowrap");
+            case "webVisibility": return CL.visibilityCell(s);
+            case "status": return CL.statusCell(s.status);
+          }
+          return "";
+        },
+        on: {
+          view: function (s) { CRM.go("/crm/product-management/offers/bundles/" + s.id); },
+          toggleVisibility: toggleVisibility,
+        },
+        menu: "local",
+        menuH: 180,
+        menuItems: function (s) {
+          return [
+            { label: "Open", icon: "View", onSelect: function () { CRM.go("/crm/product-management/offers/bundles/" + s.id); } },
+            { label: "Set Visibility: " + (s.webVisibility ? "OFF" : "ON"), icon: "Power", onSelect: function () { toggleVisibility(s); } },
+            { label: s.status === "Active" ? "Suspend" : "Activate", icon: "Power", onSelect: function () { changeStatus(s, s.status === "Active" ? "Inactive" : "Active"); } },
+            { label: "Delete", icon: "Trash2", danger: true, onSelect: function () { list.askDelete(s); } },
+          ];
+        },
+        openModal: function (mode) { CRM.go(mode === "create" ? "/crm/product-management/offers/bundles/new" : "/crm/product-management/offers/bundles"); },
+        onDeleted: function (row) { PM.bundleOffersStore.set(function (prev) { return prev.filter(function (x) { return x.id !== row.id; }); }); },
+        deleteTitle: "Delete Bundle Offer",
+        nameOf: function (s) { return s.bundleName; },
+      });
+    });
+  </script>
+</body>
+</html>

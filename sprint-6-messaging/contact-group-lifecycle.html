@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Contact Group Lifecycle · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/contact-groups.js"></script>
+</head>
+<!-- Next.js: src/app/crm/contact-group-lifecycle/page.tsx + components/ContactGroupLifecycleModal.tsx  (route "/crm/contact-group-lifecycle"). Shared list/modal logic: assets/js/shared/contact-groups.js -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/contact-group-lifecycle">
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      // INITIAL_LIFECYCLES from page.tsx
+      var ROWS = [
+        { id: "cgl-1", name: "Lead", description: "Initial contact with potential interest.", key: "lead", createdBy: "Admin Admin", createdTime: "24-09-2023 06:01 PM", updatedBy: "Adetola Rabiu", updatedTime: "18-02-2024 02:39 PM", status: "Active" },
+        { id: "cgl-2", name: "Prospect", description: "Qualified lead actively engaged.", key: "prospect", createdBy: "Admin Admin", createdTime: "24-09-2023 05:59 PM", updatedBy: "Admin Admin", updatedTime: "18-10-2023 12:14 PM", status: "Active" },
+        { id: "cgl-3", name: "Customer", description: "Active paying customer.", key: "customer", createdBy: "Admin Admin", createdTime: "24-09-2023 05:54 PM", updatedBy: "Admin Admin", updatedTime: "24-09-2023 06:07 PM", status: "Active" },
+        { id: "cgl-4", name: "Churned", description: "Former customer who cancelled.", key: "churned", createdBy: "Admin Admin", createdTime: "24-09-2023 02:12 PM", updatedBy: "Adetola Rabiu", updatedTime: "30-11-2023 02:00 PM", status: "Active" },
+      ];
+
+      CRM.contactGroups.mount(root, { title: "Contact Group Lifecycle", word: "lifecycle", prefix: "cgl", rows: ROWS });
+    });
+  </script>
+</body>
+</html>

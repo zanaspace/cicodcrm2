@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Message templates · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+</head>
+<!-- Next.js: src/app/crm/growth/messaging/page.tsx -> src/app/crm/growth/components/TemplatesView.tsx  (route "/crm/growth/messaging") -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/growth/messaging">
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, ui = CRM.ui, fmt = CRM.fmt, cn = CRM.cn, T = ui.T, esc = CRM.esc;
+      var M = CRM.lib("mock/messaging"), B = CRM.lib("mock/billing"), G = CRM.lib("mock/growth");
+
+      /** usage(t): where a template is used (live dunning steps, campaigns). */
+      function usage(t) {
+        return {
+          dunning: B.dunningUsage(B.policiesStore.get().filter(function (p) { return p.status === "Live"; }), t.id),
+          campaigns: G.campaignsStore.get().filter(function (c) { return c.templateId === t.id; }).map(function (c) { return { name: c.name, status: G.campaignStatus(c) }; }),
+        };
+      }
+      /** A template used for payment steps must be written for billing; anything else reads wrong to a late payer. */
+      function mismatch(t, u) {
+        return u.dunning.length > 0 && t.category !== "Billing" ? "Used for payment reminders (" + u.dunning.map(function (d) { return d.policy + " › " + d.step; }).join(", ") + ") but written for " + t.category : null;
+      }
+      var byId = function (id) { return M.templatesStore.get().find(function (t) { return t.id === id; }); };
+
+      function render() {
+        var templates = M.templatesStore.get();
+        var problems = templates.map(function (t) { return { t: t, issue: mismatch(t, usage(t)) }; }).filter(function (x) { return x.issue; });
+
+        var out = ui.pageHeader("Message templates", "One library for campaigns and payment reminders. Editing a template changes every place that uses it.",
+          ui.button(" New template", { icon: "Plus", attrs: "data-new" }));
+
+        out += problems.map(function (p) {
+          return ui.alert({
+            tone: "warning", cls: "mb-6", title: esc("“" + p.t.name + "” doesn't fit where it's used"),
+            actions: ui.button("Fix wording", { size: "sm", attrs: 'data-edit="' + esc(p.t.id) + '"' }),
+            body: esc(p.issue + ". Today it says: “" + p.t.body + "”"),
+          });
+        }).join("");
+
+        var rows = templates.map(function (t) {
+          var u = usage(t), issue = mismatch(t, u);
+          return html`<tr data-row="${t.id}" class="${cn(T.tr, "cursor-pointer group")}">
+            <td class="${cn(T.td, "whitespace-nowrap")}">
+              <div class="font-semibold flex items-center gap-2 group-hover:text-[var(--primary)]">
+                ${CRM.raw(CRM.icon(t.channel === "email" ? "Mail" : "MessageSquare", "w-4 h-4"))}${t.name}
+                ${issue ? CRM.raw(CRM.icon("AlertTriangle", "w-4 h-4 text-[var(--warning)]", { "aria-label": "Wording doesn't fit its use", "aria-hidden": "false" })) : ""}
+              </div>
+              <div class="text-[0.8rem] text-[var(--muted-foreground)] max-w-[360px] truncate">${t.subject != null ? t.subject : t.body}</div>
+            </td>
+            <td class="${T.td}">${CRM.raw(ui.statusBadge(t.category === "Billing" ? "trial" : t.category === "Marketing" ? "Live" : "Draft", t.category, "", false))}</td>
+            <td class="${cn(T.td, "text-[0.85rem]")}">
+              ${u.dunning.length === 0 && u.campaigns.length === 0 ? html`<span class="text-[var(--muted-foreground)]">Not used</span>` : html`<div class="flex flex-col gap-0.5">
+                ${u.dunning.length > 0 ? html`<span>${u.dunning.length} dunning step${u.dunning.length === 1 ? "" : "s"}</span>` : ""}
+                ${u.campaigns.length > 0 ? html`<span>${u.campaigns.length} campaign${u.campaigns.length === 1 ? "" : "s"}</span>` : ""}
+              </div>`}
+            </td>
+            <td class="${cn(T.td, "whitespace-nowrap text-[0.85rem] text-[var(--muted-foreground)]")}">${fmt.formatDate(t.updatedAt)} · ${t.updatedBy}</td>
+            ${CRM.raw(ui.actionsTd(ui.rowActionsTrigger('data-row-actions="' + esc(t.id) + '"', "Actions for " + t.name)))}
+          </tr>`;
+        });
+
+        out += html`<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">
+          <div class="w-full overflow-x-auto">
+            <div class="${T.wrap}"><table class="${cn(T.table, "min-w-full border-none shadow-none rounded-none")}">
+              <thead class="${T.thead}"><tr class="${cn(T.tr, "hover:bg-transparent")}">
+                ${["Template", "Category", "Used by", "Updated"].map(function (h) { return CRM.raw(ui.th(h, "whitespace-nowrap")); })}
+                ${CRM.raw(ui.actionsTh())}
+              </tr></thead>
+              <tbody class="${T.tbody}">${rows}</tbody>
+            </table></div>
+          </div>
+        </div>`;
+        CRM.render(root, out);
+      }
+
+      /* ---------------- TemplateEditor (drawer + "in use" confirm) ---------------- */
+      var inputClass = "w-full h-10 px-3 rounded-md border-[1.5px] border-[var(--input)] bg-[var(--background)] text-[0.9rem] focus:outline-none focus:border-[var(--ring)]";
+
+      /** editing: a Template or "new". */
+      function openEditor(editing) {
+        var isNew = editing === "new";
+        var template = isNew ? null : editing;
+        var u = isNew ? { dunning: [], campaigns: [] } : usage(template);
+        var liveCampaigns = u.campaigns.filter(function (c) { return c.status === "Running" || c.status === "Scheduled"; });
+        var inUse = u.dunning.length + liveCampaigns.length;
+
+        var save = function (t) { M.upsertTemplate(t); CRM.toast.success(isNew ? "Template created" : "Template saved"); };
+
+        // TemplateForm state (reset each time the drawer mounts, like the React component)
+        var t = template ? Object.assign({}, template) : { id: fmt.newId("tpl"), channel: "email", name: "", category: "Marketing", subject: "", body: "", updatedAt: fmt.daysFromToday(0), updatedBy: fmt.CURRENT_USER };
+        var error = "";
+
+        var d = ui.drawer({
+          title: isNew ? "New template" : "Edit “" + (template ? template.name : "") + "”",
+          subtitle: esc(isNew ? "Variables in curly brackets are filled in for each recipient." : inUse ? "Used in " + inUse + " live place" + (inUse === 1 ? "" : "s") : "Not used in anything live"),
+          footer: ui.button("Cancel", { variant: "outline", attrs: "data-cancel" }) + ui.button(" Save", { icon: "Save", type: "submit", attrs: 'form="template-form"' }),
+        });
+
+        function previewHtml() {
+          var preview = M.fillTemplate(t.body, {});
+          return (t.channel === "email" && t.subject ? '<div class="font-semibold mb-2">' + esc(M.fillTemplate(t.subject, {})) + "</div>" : "") +
+            (preview ? esc(preview) : '<span class="text-[var(--muted-foreground)]">Start typing to see the message.</span>');
+        }
+        function smsCountHtml() {
+          var n = M.fillTemplate(t.body, {}).length;
+          return '<span data-sms-count class="' + cn("text-[0.78rem]", n > M.SMS_SEGMENT ? "text-[var(--warning)]" : "text-[var(--muted-foreground)]") + '">About ' + n + " characters once filled in (" + Math.max(1, Math.ceil(n / M.SMS_SEGMENT)) + " SMS)</span>";
+        }
+        function errorHtml() { return error ? '<p role="alert" class="m-0 text-[0.85rem] text-[var(--destructive)]">' + esc(error) + "</p>" : ""; }
+
+        function paint() {
+          var issue = mismatch(t, u);
+          var h = '<form id="template-form" novalidate class="flex flex-col gap-5">';
+          if (!template) {
+            h += '<div class="flex items-center bg-[var(--muted)] p-1.5 rounded-lg w-max gap-1" role="tablist" aria-label="Channel">' + ["email", "sms"].map(function (ch) {
+              return '<button type="button" role="tab" data-channel="' + ch + '" aria-selected="' + (t.channel === ch) + '" class="' + cn("px-4 py-1.5 rounded-md font-heading font-semibold text-[0.85rem]", t.channel === ch ? "bg-[var(--card)] shadow-sm" : "text-[var(--muted-foreground)]") + '">' + (ch === "email" ? "Email" : "SMS") + "</button>";
+            }).join("") + "</div>";
+          }
+          h += '<div class="grid grid-cols-2 gap-4"><label class="flex flex-col gap-1.5"><span class="text-[0.85rem] font-bold">Name</span><input id="tpl-name" class="' + inputClass + '" value="' + esc(t.name) + '" /></label>' +
+            '<label class="flex flex-col gap-1.5"><span class="text-[0.85rem] font-bold">Category</span>' + ui.select({ options: M.CATEGORIES, value: t.category, ariaLabel: "Category", name: "category" }) + "</label></div>";
+          if (issue) h += '<p class="m-0 text-[0.82rem] text-[var(--warning)] flex gap-1.5">' + CRM.icon("AlertTriangle", "w-4 h-4 shrink-0") + esc(issue) + ". Rewrite it as a payment reminder and set the category to Billing.</p>";
+          if (t.channel === "email") h += '<label class="flex flex-col gap-1.5"><span class="text-[0.85rem] font-bold">Subject</span><input id="tpl-subject" class="' + inputClass + '" value="' + esc(t.subject || "") + '" /></label>';
+          h += '<label class="flex flex-col gap-1.5"><span class="text-[0.85rem] font-bold">Message</span>' +
+            '<textarea id="tpl-body" rows="' + (t.channel === "sms" ? 4 : 8) + '" class="p-3 rounded-md border-[1.5px] border-[var(--input)] bg-[var(--background)] text-[0.9rem] leading-relaxed focus:outline-none focus:border-[var(--ring)] resize-none">' + esc(t.body) + "</textarea>" +
+            (t.channel === "sms" ? smsCountHtml() : "") + "</label>";
+          h += '<div class="flex flex-col gap-1.5" role="group" aria-label="Insert a variable"><span class="text-[0.85rem] font-bold">Insert a variable</span><div class="flex flex-wrap gap-1.5">' +
+            M.VARIABLES.map(function (v) { return '<button type="button" data-var="' + esc(v.key) + '" title="' + esc(v.label) + '" class="px-2.5 py-1 rounded-full border border-[var(--border)] text-[0.75rem] font-mono hover:border-[var(--primary)]">' + esc(v.key) + "</button>"; }).join("") + "</div></div>";
+          h += '<div class="rounded-lg border border-[var(--border)] overflow-hidden"><div class="px-4 py-2 bg-[var(--background)] text-[0.75rem] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Preview with sample details</div>' +
+            '<div data-preview class="p-4 text-[0.85rem] whitespace-pre-line leading-relaxed">' + previewHtml() + "</div></div>";
+          h += '<div data-error class="contents">' + errorHtml() + "</div></form>";
+          var scroll = d.body.scrollTop;
+          d.setBody(h);
+          d.body.scrollTop = scroll;
+        }
+        /** Typing only refreshes what depends on the text, so the caret and IME are never disturbed. */
+        function refreshLive() {
+          d.body.querySelector("[data-preview]").innerHTML = previewHtml();
+          var sc = d.body.querySelector("[data-sms-count]");
+          if (sc) sc.outerHTML = smsCountHtml();
+          d.body.querySelector("[data-error]").innerHTML = errorHtml();
+        }
+        var set = function (k, v) { t[k] = v; error = ""; };
+
+        paint();
+        d.footer.addEventListener("click", function (e) { if (e.target.closest("[data-cancel]")) d.close(); });
+        d.body.addEventListener("click", function (e) {
+          var b;
+          if ((b = e.target.closest("[data-channel]"))) { set("channel", b.getAttribute("data-channel")); paint(); return; }
+          if ((b = e.target.closest("[data-var]"))) {
+            var key = b.getAttribute("data-var"), el = d.body.querySelector("#tpl-body");
+            var at = el ? el.selectionStart : t.body.length;
+            set("body", t.body.slice(0, at) + key + t.body.slice(at));
+            el.value = t.body;
+            refreshLive();
+            requestAnimationFrame(function () { el.focus(); el.setSelectionRange(at + key.length, at + key.length); });
+          }
+        });
+        d.body.addEventListener("crm:select", function (e) { if (e.detail.name === "category") { set("category", e.detail.value); paint(); } });
+        d.body.addEventListener("input", function (e) {
+          var id = e.target.id;
+          if (id === "tpl-name") set("name", e.target.value);
+          else if (id === "tpl-subject") set("subject", e.target.value);
+          else if (id === "tpl-body") set("body", e.target.value);
+          else return;
+          refreshLive();
+        });
+        d.el.addEventListener("submit", function (e) {
+          e.preventDefault();
+          if (!t.name.trim()) error = "Give the template a name";
+          else if (!t.body.trim()) error = "Write the message";
+          else if (t.channel === "email" && !(t.subject && t.subject.trim())) error = "Emails need a subject line";
+          if (error) { refreshLive(); return; }
+          var next = Object.assign({}, t, { name: t.name.trim(), updatedAt: fmt.daysFromToday(0), updatedBy: fmt.CURRENT_USER });
+          if (inUse && !isNew) {
+            // The drawer hides while the confirm is up; cancelling brings back a fresh drawer.
+            d.close();
+            ui.confirm({
+              icon: "FileText",
+              title: "Update a template that's in use?",
+              description: "Every place below sends the new wording from now on.",
+              impact: u.dunning.map(function (x) { return "Dunning: " + x.policy + " › " + x.step; }).concat(liveCampaigns.map(function (c) { return "Campaign: " + c.name + " (" + c.status + ")"; })),
+              confirmLabel: "Save template",
+            }).then(function (ok) { if (ok) save(next); else openEditor(byId(template.id) || template); });
+          } else {
+            save(next);
+            d.close();
+          }
+        });
+      }
+
+      root.addEventListener("click", function (e) {
+        var t;
+        if (e.target.closest("[data-new]")) return openEditor("new");
+        if ((t = e.target.closest("[data-edit]"))) return openEditor(byId(t.getAttribute("data-edit")));
+        if ((t = e.target.closest("[data-row-actions]"))) {
+          var tpl = byId(t.getAttribute("data-row-actions"));
+          ui.rowActions(t, [{ label: "Edit template", icon: "Pencil", onSelect: function () { openEditor(tpl); } }]);
+          return;
+        }
+        if (e.crmStop) return;
+        if ((t = e.target.closest("tr[data-row]"))) openEditor(byId(t.getAttribute("data-row")));
+      });
+
+      CRM.watch([M.templatesStore, B.policiesStore, G.campaignsStore], render);
+    });
+  </script>
+</body>
+</html>

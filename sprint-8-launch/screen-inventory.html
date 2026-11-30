@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Screen Inventory · CICOD CRM</title>
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/settings-shared.js"></script>
+  <script src="../assets/js/screens.js"></script>
+</head>
+<!--
+  Sprint 8 — Backend Integration, QA & Production Launch.
+  Every converted screen (from assets/js/screens.js) with its Next.js route and source files, plus a
+  per-screen QA sign-off kept in this browser. Not a route in the Next.js app.
+-->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/launch" data-crumbs='[{"label":"Launch"},{"label":"Screen inventory"}]'>
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var ui = CRM.ui, esc = CRM.esc, icon = CRM.icon, T = ui.T, S = CRM.settingsShared;
+      var SPRINTS = ["Design System & Core UI Atoms", "App Shell, Navigation & Reference Data", "Commercial Catalogue & Pricing Matrix", "Customer Management & Customer 360",
+        "Billing, Payments, Collections & Dunning", "Growth Pipeline: Leads & Partners", "Messaging, Campaigns & Trigger Engine", "Administration, RBAC, Keys & Audit Logging", "Backend Integration, QA & Production Launch"];
+      var CHECKS = [["visual", "Matches Next.js"], ["data", "Data & actions work"], ["dark", "Dark mode"]];
+      var KEY = "crm-launch-signoff-v1";
+      var signoff = {};
+      try { signoff = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (e) {}
+      var save = function () { try { localStorage.setItem(KEY, JSON.stringify(signoff)); } catch (e) {} };
+      var state = { sprint: CRM.query().get("sprint") || "all", q: "" };
+      var missing = CRM.query().get("missing");
+
+      function link(s) { return CRM.ROOT + s.file + (s.open ? "?" + s.open : ""); }
+      function done(s) { var o = signoff[s.file] || {}; return CHECKS.every(function (c) { return o[c[0]]; }); }
+
+      function render() {
+        var all = window.CRM_SCREENS;
+        var q = state.q.toLowerCase();
+        var list = all.filter(function (s) {
+          return (state.sprint === "all" || String(s.sprint) === state.sprint) &&
+            (!q || (s.title + " " + s.route + " " + s.file + " " + s.source.join(" ")).toLowerCase().indexOf(q) >= 0);
+        });
+        var counts = { all: all.length };
+        SPRINTS.forEach(function (_, i) { counts[i] = all.filter(function (s) { return s.sprint === i; }).length; });
+        var signed = all.filter(done).length;
+
+        var h = ui.pageHeader("Screen inventory", "Sprint 8 · every Next.js screen converted to static HTML, with its route, source files and a QA sign-off for launch.",
+          '<a href="../index.html" class="' + ui.btnClass("outline") + '">' + icon("Map", "w-4 h-4 mr-2") + "Sprint roadmap</a>" +
+          '<button type="button" data-reset-data class="' + ui.btnClass("outline") + '">' + icon("RotateCcw", "w-4 h-4 mr-2") + "Reset prototype data</button>");
+        if (missing) h += ui.alert({ tone: "warning", title: "That screen isn't part of the static build", body: "The link pointed to <span class=\"font-mono\">" + esc(missing) + "</span>, which has no HTML page. Pick a screen below.", cls: "mb-6" });
+
+        h += '<div class="grid grid-cols-4 gap-4 mb-6">' + [
+          ["LayoutGrid", "HTML screens", all.length, "text-[var(--primary)] bg-[var(--accent)]"],
+          ["Layers", "Sprints covered", SPRINTS.length, "text-[var(--info)] bg-[rgba(59,130,246,.1)]"],
+          ["CheckCircle2", "Signed off", signed + " / " + all.length, "text-[var(--success)] bg-[rgba(31,157,115,.12)]"],
+          ["Route", "Next.js routes mapped", CRM.ROUTES.length, "text-[var(--warning)] bg-[rgba(245,158,11,.12)]"],
+        ].map(function (t) {
+          return '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-5 flex items-center gap-4"><span class="' + CRM.cn("w-10 h-10 rounded-full flex items-center justify-center", t[3]) + '">' + icon(t[0], "w-5 h-5") + "</span>" +
+            '<div><div class="font-heading font-extrabold text-[1.6rem] leading-none">' + t[2] + '</div><div class="text-[0.8rem] text-[var(--muted-foreground)] mt-1">' + t[1] + "</div></div></div>";
+        }).join("") + "</div>";
+
+        h += '<div class="flex items-end justify-between gap-6 mb-4">' +
+          S.tabs({ label: "Sprint", value: state.sprint, tabs: [{ id: "all", label: "All" }].concat(SPRINTS.map(function (_, i) { return { id: String(i), label: "Sprint " + i }; })), counts: Object.keys(counts).reduce(function (o, k) { o[k] = counts[k]; return o; }, {}) }) +
+          S.searchBox({ id: "inv-search", value: state.q, placeholder: "Screen, route or source file", label: "Search" }) + "</div>";
+
+        var groups = state.sprint === "all" ? SPRINTS.map(function (_, i) { return i; }) : [+state.sprint];
+        groups.forEach(function (i) {
+          var rows = list.filter(function (s) { return s.sprint === i; });
+          if (!rows.length) return;
+          h += '<h2 class="text-[0.95rem] font-heading font-bold mt-6 mb-3 flex items-center gap-2">' + ui.badge("Sprint " + i, "secondary") + esc(SPRINTS[i]) + "</h2>" +
+            '<div class="' + T.wrap + '"><table class="' + T.table + ' table-fixed"><thead class="' + T.thead + '"><tr class="' + T.tr + '">' +
+            ui.th("Screen", "w-[32%]") + ui.th("Next.js route", "w-[20%]") + ui.th("Converted from", "w-[20%]") + CHECKS.map(function (c) { return ui.th(c[1], "text-center w-[9%]"); }).join("") + ui.th("", "w-[110px]") + "</tr></thead><tbody class=\"" + T.tbody + '">' +
+            rows.map(function (s) {
+              var o = signoff[s.file] || {};
+              return '<tr class="' + T.tr + '">' +
+                ui.td('<a href="' + link(s) + '" class="font-semibold hover:text-[var(--primary)]">' + esc(s.title) + '</a><div class="text-[0.78rem] text-[var(--muted-foreground)] max-w-[420px]">' + esc(s.desc) + "</div>") +
+                ui.td('<span class="font-mono text-[0.8rem]">' + esc(s.route) + '</span><div class="font-mono text-[0.72rem] text-[var(--muted-foreground)]">' + esc(s.file) + "</div>") +
+                ui.td(s.source.map(function (f) { return '<div class="font-mono text-[0.72rem] text-[var(--muted-foreground)] truncate max-w-[300px]" title="' + esc(f) + '">' + esc(f) + "</div>"; }).join("")) +
+                CHECKS.map(function (c) { return ui.td('<input type="checkbox" data-sign="' + esc(s.file) + '" data-check="' + c[0] + '"' + (o[c[0]] ? " checked" : "") + ' aria-label="' + esc(c[1] + " — " + s.title) + '" class="w-4 h-4 accent-[var(--primary)] cursor-pointer" />', "text-center"); }).join("") +
+                ui.td('<a href="' + link(s) + '" class="' + ui.btnClass("outline", "sm") + '">Open ' + icon("ArrowRight", "w-3.5 h-3.5 ml-1") + "</a>", "text-right") + "</tr>";
+            }).join("") + "</tbody></table></div>";
+        });
+        if (!list.length) h += '<p class="text-[0.9rem] text-[var(--muted-foreground)] py-10 text-center">No screens match “' + esc(state.q) + "”.</p>";
+        CRM.render(root, h);
+      }
+
+      render();
+      root.addEventListener("input", function (e) { if (e.target.id === "inv-search") { state.q = e.target.value; render(); } });
+      root.addEventListener("change", function (e) {
+        var t = e.target.closest("[data-sign]");
+        if (!t) return;
+        var f = t.getAttribute("data-sign");
+        signoff[f] = signoff[f] || {};
+        signoff[f][t.getAttribute("data-check")] = t.checked;
+        save();
+        render();
+      });
+      root.addEventListener("click", function (e) {
+        var t;
+        if ((t = e.target.closest("[data-tab]"))) { state.sprint = t.getAttribute("data-tab"); CRM.setParams({ sprint: state.sprint === "all" ? null : state.sprint }); render(); }
+        if (e.target.closest("[data-reset-data]")) {
+          ui.confirm({ title: "Reset prototype data?", description: "Every change made in this tab (new customers, edited plans, notes…) is discarded and the seed data comes back.", confirmLabel: "Reset data", tone: "danger", icon: "RotateCcw" })
+            .then(function (ok) { if (ok) CRM.resetData(); });
+        }
+      });
+    });
+  </script>
+</body>
+</html>

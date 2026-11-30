@@ -1,0 +1,689 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Customer · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/billing-actions.js"></script>
+</head>
+<!-- Next.js: src/app/crm/customer-mgt/customers/[id]/page.tsx -> components/CustomerView.tsx (HealthAlert, KpiStrip, OnboardingCard),
+     CustomerHeader.tsx (EditCustomerModal), CustomerTabs.tsx, ProfileInformation.tsx, ContactPersons.tsx, BusinessStructure.tsx,
+     AttachedFiles.tsx, SubscriptionTab.tsx, BillingHistoryTab.tsx, UserManagementTab.tsx, TicketsTab.tsx, ActivityTab.tsx;
+     RecordPaymentModal + formatDateTime via shared/billing-actions.js
+     (route "/crm/customer-mgt/customers/[id]"; searchParams: tab) -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/customer-mgt/customers/[id]">
+  <div id="page" class="flex flex-col gap-6 max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, ui = CRM.ui, fmt = CRM.fmt, cn = CRM.cn, esc = CRM.esc, icon = CRM.icon;
+      var C = CRM.lib("mock/customers"), K = CRM.lib("mock/catalogue"), B = CRM.lib("mock/billing"), S = CRM.lib("mock/settings");
+      var BA = CRM.billingActions;
+      var CUSTOMERS = "/crm/customer-mgt/customers";
+      var id = CRM.routeParams.id;
+
+      /* ---------------- CustomerTabs.tsx ---------------- */
+      var CUSTOMER_TABS = [
+        { id: "overview", label: "Overview" },
+        { id: "billing", label: "Subscription & Billing" },
+        { id: "users", label: "Users" },
+        { id: "tickets", label: "Tickets" },
+        { id: "activity", label: "Activity & Notes" },
+      ];
+      /** Old tab names still resolve, so existing links keep working. */
+      var LEGACY = { Overview: "overview", Subscription: "billing", "Billing & Invoices": "billing", Addon: "billing", "User Management": "users", Tickets: "tickets", Note: "activity" };
+      function resolveTab(tab) {
+        if (!tab) return "overview";
+        var t = CUSTOMER_TABS.find(function (x) { return x.id === tab; });
+        return (t && t.id) || LEGACY[tab] || "overview";
+      }
+      function customerTabs(activeTab, customerId, counts) {
+        return '<div role="tablist" aria-label="Customer sections" class="flex items-center bg-[var(--muted)] p-1.5 rounded-lg w-full gap-1 overflow-x-auto">' +
+          CUSTOMER_TABS.map(function (tab) {
+            var isActive = activeTab === tab.id;
+            var count = counts && counts[tab.id];
+            return '<a role="tab" aria-selected="' + isActive + '" data-tab-link="' + tab.id + '" href="' + CRM.href(CUSTOMERS + "/" + customerId + "?tab=" + tab.id) + '" class="px-5 py-2 rounded-md font-heading font-semibold text-[0.85rem] transition-all whitespace-nowrap flex items-center gap-2 ' +
+              (isActive ? "bg-[var(--card)] text-[var(--foreground)] shadow-sm" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]") + '">' + esc(tab.label) +
+              (count ? '<span class="min-w-5 px-1.5 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[0.7rem] font-bold">' + count + "</span>" : "") + "</a>";
+          }).join("") + "</div>";
+      }
+
+      /* ---------------- Local component state ---------------- */
+      var state = {
+        activityFilter: "all", note: "",
+        bs: { country: "", state: "", bank: "" },          // BusinessStructure selects
+        users: { filter: "", records: "All" },             // UserManagementTab selects
+      };
+      var lastTab = null;
+
+      /* ---------------- CustomerHeader.tsx ---------------- */
+      var SUSPEND_REASONS = ["Non-payment", "Customer request", "Fraud or abuse", "Contract ended", "Other"];
+      function customerHeader(c) {
+        var health = C.getHealth(c);
+        var sep = '<span aria-hidden="true">·</span>';
+        return '<div class="flex items-start justify-between gap-6"><div class="min-w-0">' +
+          '<a href="' + CRM.href(CUSTOMERS) + '" class="inline-flex items-center gap-1.5 text-[0.85rem] font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)] mb-2">' + icon("ArrowLeft", "w-4 h-4") + " Customers</a>" +
+          '<h1 class="text-2xl font-heading font-extrabold text-[var(--foreground)] m-0 flex items-center gap-3 flex-wrap">' + esc(c.company) + ui.statusBadge(c.status) +
+          (health.id !== "healthy" && health.id !== "suspended" ? ui.statusBadge(health.id, health.label) : "") + "</h1>" +
+          '<p class="text-[0.88rem] text-[var(--muted-foreground)] mt-1.5 flex items-center gap-2 flex-wrap">' +
+          '<span class="font-mono">#' + esc(c.cicod) + "</span>" + sep +
+          '<a href="https://' + esc(c.domain) + '.cicod.com" target="_blank" rel="noopener noreferrer" class="hover:text-[var(--primary)] inline-flex items-center gap-1">' + esc(c.domain) + ".cicod.com " + icon("ExternalLink", "w-3 h-3") + "</a>" + sep +
+          "<span>" + esc(c.sector) + " › " + esc(c.businessType) + "</span>" + sep +
+          "<span>" + esc(c.state) + ", " + esc(c.country) + "</span>" + sep +
+          "<span>Customer since " + esc(fmt.formatDate(c.createdAt)) + "</span></p></div>" +
+          '<div class="flex items-center gap-3 shrink-0 pt-7">' +
+          ui.button("Create ticket", { variant: "outline", cls: "h-9", icon: "Ticket", attrs: "data-create-ticket" }) +
+          ui.button("Edit profile", { variant: "outline", cls: "h-9", icon: "Edit2", attrs: "data-edit-profile" }) +
+          ui.rowActionsTrigger("data-header-actions", "More customer actions", "w-9 h-9") +
+          "</div></div>";
+      }
+
+      function headerActions(btn, c) {
+        var suspended = c.status === "Suspended";
+        ui.rowActions(btn, [
+          { label: "Copy CICOD number", icon: "Copy", onSelect: function () { if (navigator.clipboard) navigator.clipboard.writeText(c.cicod).catch(function () {}); CRM.toast.success("Copied #" + c.cicod); } },
+          { label: "Open tenant", icon: "ExternalLink", onSelect: function () { window.open("https://" + c.domain + ".cicod.com", "_blank", "noopener"); } },
+          suspended
+            ? { label: "Reactivate customer", icon: "RotateCcw", onSelect: function () { confirmReactivate(c); } }
+            : { label: "Suspend customer", icon: "Ban", danger: true, onSelect: function () { confirmSuspend(c); } },
+        ]);
+      }
+      function confirmSuspend(c) {
+        var u = c.subscription.users;
+        ui.confirm({
+          tone: "danger", icon: "Ban", title: "Suspend " + c.company + "?",
+          description: "Their workspace <b>" + esc(c.domain) + ".cicod.com</b> stops working straight away. You can reactivate it later from this page.",
+          impact: [u + " user" + (u === 1 ? "" : "s") + " lose access to all CICOD apps", "Billing pauses until the customer is reactivated", "The reason is saved in Activity & Notes"],
+          reasons: SUSPEND_REASONS, confirmLabel: "Suspend " + c.company,
+        }).then(function (r) {
+          if (!r) return;
+          C.updateCustomer(c.cicod, { status: "Suspended" });
+          C.logActivity(c.cicod, { kind: "status", title: "Customer suspended", body: "Reason: " + (r && r.reason) + "." + (r && r.note ? " " + r.note : "") });
+          CRM.toast.success(c.company + " suspended");
+        });
+      }
+      function confirmReactivate(c) {
+        ui.confirm({
+          icon: "RotateCcw", title: "Reactivate " + c.company + "?",
+          description: "Users get access again immediately and billing resumes on the current plan.", confirmLabel: "Reactivate",
+        }).then(function (r) {
+          if (!r) return;
+          C.updateCustomer(c.cicod, { status: "Active" });
+          C.logActivity(c.cicod, { kind: "status", title: "Customer reactivated" });
+          CRM.toast.success(c.company + " reactivated");
+        });
+      }
+
+      /* EditCustomerModal + EditCustomerForm (remounted each time it opens, so it starts from the saved values) */
+      var inputClass = "w-full h-10 px-3 rounded-md border-[1.5px] border-[var(--input)] bg-[var(--background)] text-[0.9rem] focus:outline-none focus:border-[var(--ring)]";
+      function L(label, control) {
+        return '<div class="flex flex-col gap-1.5"><label class="text-[0.85rem] font-bold text-[var(--foreground)]">' + esc(label) + "</label>" + control + "</div>";
+      }
+      function openEditProfile(c) {
+        var v = { company: c.company, sector: c.sector, businessType: c.businessType, email: c.email, phone: fmt.formatPhone(c.phone), country: c.country, state: c.state, address: c.address };
+        var error = "";
+        function form() {
+          var SECTORS = S.useSectors(), COUNTRIES = S.useCountries();
+          return '<form id="edit-customer-form"><div class="grid grid-cols-2 gap-5">' +
+            L("Company name", '<input id="ec-company" data-ec="company" class="' + inputClass + '" value="' + esc(v.company) + '" />') +
+            L("Business email", '<input id="ec-email" data-ec="email" type="email" class="' + inputClass + '" value="' + esc(v.email) + '" />') +
+            L("Sector", ui.select({ options: Object.keys(SECTORS), value: v.sector, searchable: true, ariaLabel: "Sector", name: "sector" })) +
+            L("Business type", ui.select({ options: SECTORS[v.sector] || [], value: v.businessType, placeholder: "Select business type", ariaLabel: "Business type", name: "businessType" })) +
+            L("Business phone", '<input id="ec-phone" data-ec="phone" inputmode="tel" class="' + inputClass + '" value="' + esc(v.phone) + '" placeholder="0803 123 4567" />') +
+            "<div></div>" +
+            L("Country", ui.select({ options: Object.keys(COUNTRIES), value: v.country, searchable: true, ariaLabel: "Country", name: "country" })) +
+            L("State", ui.select({ options: COUNTRIES[v.country] || [], value: v.state, placeholder: "Select state", searchable: true, ariaLabel: "State", name: "state" })) +
+            '<div class="col-span-2">' + L("Address", '<input id="ec-address" data-ec="address" class="' + inputClass + '" value="' + esc(v.address) + '" placeholder="Building number, street and area" />') + "</div>" +
+            "</div>" + (error ? '<p role="alert" class="mt-4 text-[0.85rem] text-[var(--destructive)]">' + esc(error) + "</p>" : "") + "</form>";
+        }
+        var m = ui.modal({
+          title: "Edit customer profile", maxWidth: "max-w-2xl", body: form(),
+          footer: ui.button("Cancel", { variant: "outline", attrs: "data-cancel" }) + ui.button("Save changes", { type: "submit", icon: "Save", attrs: 'form="edit-customer-form"' }),
+        });
+        var paint = function () { m.setBody(form()); };
+        m.footer.addEventListener("click", function (e) { if (e.target.closest("[data-cancel]")) m.close(); });
+        m.body.addEventListener("input", function (e) {
+          var k = e.target.getAttribute("data-ec");
+          if (!k) return;
+          v[k] = e.target.value;
+          if (k === "phone" && error) { error = ""; paint(); }
+        });
+        m.body.addEventListener("crm:select", function (e) {
+          var n = e.detail.name, val = e.detail.value;
+          if (n === "sector") { v.sector = val; v.businessType = ""; }
+          else if (n === "country") { v.country = val; v.state = ""; }
+          else v[n] = val;
+          paint();
+        });
+        m.body.addEventListener("submit", function (e) {
+          e.preventDefault();
+          var phone = v.phone ? fmt.toE164(v.phone) : "";
+          if (phone === null) { error = "Use a Nigerian mobile number, e.g. 0803 123 4567"; paint(); return; }
+          if (!v.company.trim()) { error = "Company name is required"; paint(); return; }
+          C.updateCustomer(c.cicod, Object.assign({}, v, { company: v.company.trim(), phone: phone }));
+          C.logActivity(c.cicod, { kind: "note", title: "Profile updated" });
+          CRM.toast.success("Customer profile updated");
+          m.close();
+        });
+      }
+
+      /* ---------------- CustomerView.tsx: HealthAlert ---------------- */
+      function healthAlert(c) {
+        var plans = K.usePlans(), bundles = K.useBundles();
+        var health = C.getHealth(c);
+        var dunning = B.getDunningState(c, B.usePolicies(), B.usePauses());
+        var amount = fmt.formatMoney(C.monthlyValue(c, bundles, plans));
+        if (health.id === "suspended") {
+          var why = c.activity.find(function (a) { return a.kind === "status" && a.title.indexOf("suspended") >= 0; });
+          return ui.alert({ tone: "destructive", title: "This customer is suspended", body: esc((why && why.body) || "Users can't sign in.") + " Use the ⋯ menu to reactivate them." });
+        }
+        if (health.id === "overdue") {
+          var st = dunning ? B.STAGES.find(function (s) { return s.id === dunning.stage; }) : undefined;
+          var stageLabel = st ? st.label : undefined;
+          var body = esc(amount) + " was due on " + esc(fmt.formatDate(c.subscription.renewsAt)) + "." +
+            (c.subscription.lastPaymentAt ? " Last payment " + esc(fmt.formatRelative(c.subscription.lastPaymentAt)) + "." : " No payment has been recorded yet.") +
+            (dunning ? '<span class="block mt-1 font-semibold">Dunning: ' + esc(stageLabel || "") +
+              (dunning.lastStep && dunning.lastStepAt ? " (" + esc(dunning.lastStep.type.toLowerCase()) + " " + esc(fmt.formatRelative(dunning.lastStepAt)) + ")" : "") + " · " + esc(dunning.next) + "</span>" : "");
+          return ui.alert({
+            tone: "destructive", title: "Renewal overdue by " + health.days + " day" + (health.days === 1 ? "" : "s"), body: body,
+            actions: ui.button("Open in Collections", { variant: "outline", size: "sm", href: CRM.href("/crm/billing/collections?stage=" + (dunning ? dunning.stage : "")) }) +
+              ui.button("Record payment", { size: "sm", attrs: "data-record-payment" }),
+          });
+        }
+        if (health.id === "trial_ending") {
+          return ui.alert({
+            tone: "warning", title: "Trial ends " + (health.days === 0 ? "today" : "in " + health.days + " day" + (health.days === 1 ? "" : "s")),
+            actions: ui.button("Send reminder", { size: "sm", attrs: "data-send-trial-reminder" }),
+            body: "They move to paid billing (" + esc(amount) + "/month) on " + esc(fmt.formatDate(c.subscription.trialEndsAt)) + ".",
+          });
+        }
+        if (c.lifecycle !== "provisioned" && fmt.daysUntil(c.createdAt) <= -14) {
+          return ui.alert({ tone: "warning", title: "Onboarding has been open for " + -fmt.daysUntil(c.createdAt) + " days",
+            body: "The workspace isn’t provisioned yet. Check the onboarding steps below and follow up with the primary contact." });
+        }
+        return "";
+      }
+
+      /* ---------------- KpiStrip ---------------- */
+      function kpiStrip(c) {
+        var plans = K.usePlans(), bundles = K.useBundles();
+        var sub = C.subscriptionLabel(c.subscription, bundles, plans);
+        var maxUsers = sub.item && "maxUsers" in sub.item ? sub.item.maxUsers : undefined;
+        var s = c.subscription;
+        var items = [
+          { label: "Plan", value: sub.name, sub: sub.group },
+          { label: "Monthly value", value: fmt.formatMoney(C.monthlyValue(c, bundles, plans)), sub: s.period === "ANNUALLY" ? "Billed annually" : "Billed monthly" },
+          { label: "Users", value: s.users + (maxUsers ? " / " + maxUsers : ""), sub: maxUsers ? "licences used" : "licences" },
+          { label: s.trialEndsAt ? "Trial ends" : "Next renewal", value: fmt.formatDate(s.trialEndsAt || s.renewsAt), sub: fmt.formatRelative(s.trialEndsAt || s.renewsAt) },
+          { label: "Last payment", value: s.lastPaymentAt ? fmt.formatDate(s.lastPaymentAt) : "None yet", sub: s.lastPaymentAt ? fmt.formatRelative(s.lastPaymentAt) : "No payment recorded" },
+        ];
+        return html`<div class="grid grid-cols-5 bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm divide-x divide-[var(--border)]">${items.map(function (k) {
+          return html`<div class="px-5 py-4 min-w-0">
+            <div class="text-[0.75rem] font-bold text-[var(--muted-foreground)] uppercase tracking-wider">${k.label}</div>
+            <div class="mt-1 font-heading font-bold text-[1.05rem] text-[var(--foreground)] truncate" title="${k.value}">${k.value}</div>
+            <div class="text-[0.8rem] text-[var(--muted-foreground)] truncate">${k.sub}</div>
+          </div>`;
+        })}</div>`;
+      }
+
+      /* ---------------- OnboardingCard ---------------- */
+      function nextStage(c) {
+        var idx = C.LIFECYCLE_STAGES.findIndex(function (s) { return s.id === c.lifecycle; });
+        return C.LIFECYCLE_STAGES[idx + 1];
+      }
+      function onboardingCard(c) {
+        var idx = C.LIFECYCLE_STAGES.findIndex(function (s) { return s.id === c.lifecycle; });
+        var next = C.LIFECYCLE_STAGES[idx + 1];
+        var reachedAt = function (stageId, i) {
+          if (i === 0) return c.createdAt;
+          var label = C.LIFECYCLE_STAGES.find(function (s) { return s.id === stageId; }).label;
+          var a = c.activity.find(function (x) { return x.kind === "lifecycle" && x.title.indexOf(label) >= 0; });
+          return a && a.at;
+        };
+        return '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">' +
+          '<div class="px-6 py-4 border-b border-[var(--border)] bg-[var(--background)] flex items-center justify-between"><h3 class="text-[0.95rem] font-heading font-bold m-0">Onboarding</h3>' +
+          (next ? ui.button("Mark “" + esc(next.label) + "”", { size: "sm", variant: "outline", attrs: "data-advance" }) :
+            '<span class="text-[0.8rem] font-semibold text-[var(--success)] flex items-center gap-1">' + icon("Check", "w-4 h-4") + " Complete</span>") + "</div>" +
+          '<ol class="p-6 grid grid-cols-4 gap-2">' + C.LIFECYCLE_STAGES.map(function (s, i) {
+            var done = i <= idx, current = i === idx + 1;
+            var at = done ? reachedAt(s.id, i) : undefined;
+            return '<li class="flex flex-col gap-2"><div class="flex items-center gap-2">' +
+              '<span class="w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-[0.75rem] font-bold ' + (done ? "bg-[var(--primary)] text-[var(--primary-foreground)]" : current ? "border-2 border-[var(--primary)] text-[var(--primary)]" : "bg-[var(--muted)] text-[var(--muted-foreground)]") + '">' +
+              (done ? icon("Check", "w-4 h-4") : i + 1) + "</span>" +
+              (i < C.LIFECYCLE_STAGES.length - 1 ? '<span class="h-0.5 flex-1 rounded-full ' + (i < idx ? "bg-[var(--primary)]" : "bg-[var(--muted)]") + '"></span>' : "") + "</div>" +
+              '<span class="text-[0.85rem] font-semibold ' + (done || current ? "text-[var(--foreground)]" : "text-[var(--muted-foreground)]") + '">' + esc(s.label) + "</span>" +
+              '<span class="text-[0.75rem] text-[var(--muted-foreground)]">' + (at ? esc(fmt.formatDate(at)) : current ? "Next step" : "") + "</span></li>";
+          }).join("") + "</ol></div>";
+      }
+
+      /* ---------------- ProfileInformation.tsx ---------------- */
+      function profileInformation(c) {
+        var fields = [
+          { label: "Company Name", value: c.company },
+          { label: "Workspace", value: c.domain + ".cicod.com" },
+          { label: "Business Phone", value: c.phone ? fmt.formatPhone(c.phone) : "", icon: "Phone" },
+          { label: "Email Address", value: c.email, icon: "Mail" },
+          { label: "Sector", value: c.sector + " › " + c.businessType },
+          { label: "Address", value: [c.address, c.state, c.country].filter(Boolean).join(", "), icon: "MapPin" },
+        ];
+        // Only show what we know; missing details become a single prompt instead of rows of "-".
+        var missing = [!c.phone && "phone", !c.address && "street address", "RC number", "bank details"].filter(Boolean);
+        return '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">' +
+          '<div class="px-6 py-4 border-b border-[var(--border)] bg-[var(--background)]"><h3 class="text-[0.95rem] font-heading font-bold m-0 flex items-center gap-2">' + icon("Building2", "w-4 h-4 text-[var(--primary)]") + " Profile Information</h3></div>" +
+          '<div class="p-6 grid grid-cols-3 gap-y-6 gap-x-8">' + fields.filter(function (f) { return f.value; }).map(function (f) {
+            return '<div class="flex flex-col gap-1 min-w-0"><span class="text-[0.75rem] font-bold text-[var(--muted-foreground)] uppercase tracking-wider">' + esc(f.label) + "</span>" +
+              '<span class="text-[0.9rem] font-medium text-[var(--foreground)] flex items-center gap-1.5 truncate" title="' + esc(f.value) + '">' + (f.icon ? icon(f.icon, "w-3.5 h-3.5 shrink-0") : "") + '<span class="truncate">' + esc(f.value) + "</span></span></div>";
+          }).join("") + "</div>" +
+          (missing.length > 0 ? '<div class="px-6 py-3 border-t border-[var(--border)] bg-[var(--background)] text-[0.82rem] text-[var(--muted-foreground)] flex items-center gap-2">' + icon("Plus", "w-3.5 h-3.5 text-[var(--primary)]") +
+            " Not captured yet: " + esc(missing.join(", ")) + '. Use <span class="font-semibold text-[var(--foreground)]">Edit profile</span> to add them.</div>' : "") + "</div>";
+      }
+
+      /* ---------------- ContactPersons.tsx ---------------- */
+      var ROLE_STYLE = {
+        Admin: { badge: "secondary", avatar: "bg-[rgba(242,169,59,0.15)] text-[var(--primary)]" },
+        Technical: { badge: "info", avatar: "bg-[rgba(59,130,246,0.15)] text-[var(--info)]" },
+        Billing: { badge: "success", avatar: "bg-[rgba(31,157,115,0.15)] text-[var(--success)]" },
+      };
+      function contactPersons(c) {
+        return '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">' +
+          '<div class="px-6 py-4 border-b border-[var(--border)] bg-[var(--background)]"><h3 class="text-[0.95rem] font-heading font-bold m-0 flex items-center gap-2">' + icon("User", "w-4 h-4 text-[var(--primary)]") + " Contact Persons</h3></div>" +
+          '<div class="flex flex-col divide-y divide-[var(--border)]">' + c.contacts.map(function (p) {
+            var rs = ROLE_STYLE[p.role];
+            return '<div class="p-5 flex items-start gap-4"><div class="w-10 h-10 rounded-full flex items-center justify-center font-bold font-heading shrink-0 ' + rs.avatar + '">' + esc(fmt.initials(p.name)) + "</div>" +
+              '<div class="flex-1 grid grid-cols-3 gap-4 min-w-0"><div class="flex flex-col min-w-0"><span class="text-[0.9rem] font-bold text-[var(--foreground)] flex items-center gap-2">' + esc(p.name) + " " + ui.badge(esc(p.role), rs.badge, "px-1.5 py-0 text-[0.6rem]") + "</span></div>" +
+              '<a href="mailto:' + esc(p.email) + '" class="text-[0.8rem] font-medium text-[var(--foreground)] hover:text-[var(--primary)] flex items-center gap-1.5 truncate">' + icon("Mail", "w-3 h-3 shrink-0 text-[var(--muted-foreground)]") + ' <span class="truncate">' + esc(p.email) + "</span></a>" +
+              '<span class="text-[0.8rem] font-medium text-[var(--foreground)] flex items-center gap-1.5">' + icon("Phone", "w-3 h-3 text-[var(--muted-foreground)]") + " " + esc(fmt.formatPhone(p.phone)) + "</span></div></div>";
+          }).join("") + "</div></div>";
+      }
+
+      /* ---------------- BusinessStructure.tsx ---------------- */
+      function businessStructure() {
+        var item = function (title, tag, body) {
+          return '<div class="p-3 border border-[var(--border)] rounded-lg bg-[var(--background)]"><div class="flex justify-between items-center mb-1"><span class="font-semibold text-[0.85rem]">' + title +
+            '</span><span class="text-[0.7rem] text-[var(--muted-foreground)]">' + tag + '</span></div><span class="text-[0.8rem] text-[var(--muted-foreground)] block">' + body + "</span></div>";
+        };
+        return '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">' +
+          '<div class="px-5 py-4 border-b border-[var(--border)] bg-[var(--background)] flex items-center justify-between"><h3 class="text-[0.9rem] font-heading font-bold m-0 flex items-center gap-2">' + icon("Shield", "w-4 h-4 text-[var(--primary)]") + " Business Structure</h3>" +
+          '<button type="button" data-bs-add class="text-[var(--primary)] hover:text-[var(--accent-foreground)] font-semibold text-[0.75rem] transition-colors">+ Add</button></div>' +
+          '<div class="p-5 flex flex-col gap-4">' + item("Main Location", "Lagos", "127, crown, Abernethy") + item("Self-Service", "SELF-SERVICE", "SELF-SERVICE") + "</div></div>";
+      }
+      function openBusinessStructure() {
+        var bsInput = "w-full h-10 px-3 rounded-md border-[1.5px] border-[var(--input)] bg-[var(--background)] text-[0.9rem] focus:outline-none focus:border-[var(--ring)]";
+        var lbl = function (t) { return '<label class="text-[0.85rem] font-bold text-[var(--foreground)]">' + t + '<span class="text-red-500">*</span></label>'; };
+        var body = '<div class="flex flex-col gap-6"><div class="grid grid-cols-2 gap-5">' +
+          '<div class="flex flex-col gap-1.5 col-span-2 sm:col-span-1">' + lbl("Country") + ui.select({ value: state.bs.country, options: ["Nigeria", "United States", "United Kingdom"], placeholder: "Select Country", cls: "w-full h-10", name: "country" }) + "</div>" +
+          '<div class="flex flex-col gap-1.5 col-span-2 sm:col-span-1">' + lbl("State/County") + ui.select({ value: state.bs.state, options: ["Lagos", "Abuja", "Rivers"], placeholder: "Select State", cls: "w-full h-10", name: "state" }) + "</div>" +
+          '<div class="flex flex-col gap-1.5 col-span-2">' + lbl("Location") + '<input type="text" placeholder="Enter business location" class="' + bsInput + '" /></div></div>' +
+          '<div class="flex flex-col gap-4 mt-2"><div class="flex flex-col border-b-2 border-[#1E3A8A]"><h4 class="text-[1.1rem] font-heading font-bold text-[#8B0000] pb-2">Bank Accounts</h4></div>' +
+          '<div class="border-2 border-dashed border-[var(--border)] rounded-xl p-6 bg-[var(--muted)]/30 flex flex-col gap-5 relative mt-2">' +
+          '<div class="flex flex-col gap-1.5">' + lbl("Bank Name") + ui.select({ value: state.bs.bank, options: ["Access Bank", "GTBank", "Zenith Bank", "First Bank"], placeholder: "Select Bank", cls: "w-full h-10", name: "bank" }) + "</div>" +
+          '<div class="grid grid-cols-2 gap-5"><div class="flex flex-col gap-1.5 col-span-2 sm:col-span-1">' + lbl("Account Name") + '<input type="text" placeholder="Enter account name" class="' + bsInput + '" /></div>' +
+          '<div class="flex flex-col gap-1.5 col-span-2 sm:col-span-1">' + lbl("Account Number") + '<input type="text" placeholder="Enter account number" class="' + bsInput + '" /></div></div>' +
+          '<div class="flex justify-end mt-2">' + ui.button("Add", { cls: "bg-[#14B8A6] hover:bg-[#0D9488] text-white font-semibold shadow-none rounded-full px-5 h-9", icon: "Plus", iconCls: "w-4 h-4 mr-1.5", attrs: "data-bs-bank-add" }) + "</div>" +
+          "</div></div></div>";
+        var m = ui.modal({
+          title: "Create Business Structure", maxWidth: "max-w-2xl", body: body,
+          footer: ui.button("Cancel", { variant: "outline", attrs: "data-cancel" }) + ui.button("Save", { cls: "bg-[var(--primary)] text-white hover:bg-[var(--primary)]/90 border-none", icon: "Save", attrs: "data-save" }),
+        });
+        m.body.addEventListener("crm:select", function (e) { state.bs[e.detail.name] = e.detail.value; });
+        m.body.addEventListener("click", function (e) { if (e.target.closest("[data-bs-bank-add]")) CRM.toast.success("Bank Account Added Successfully!"); });
+        m.footer.addEventListener("click", function (e) {
+          if (e.target.closest("[data-cancel]")) m.close();
+          if (e.target.closest("[data-save]")) { m.close(); CRM.toast.success("Business Structure created successfully!"); }
+        });
+      }
+
+      /* ---------------- AttachedFiles.tsx ---------------- */
+      function attachedFiles() {
+        return '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">' +
+          '<div class="px-5 py-4 border-b border-[var(--border)] bg-[var(--background)] flex items-center justify-between"><h3 class="text-[0.9rem] font-heading font-bold m-0 flex items-center gap-2">' + icon("FileText", "w-4 h-4 text-[var(--primary)]") + " Attached Files</h3>" +
+          '<button type="button" class="text-[var(--primary)] hover:text-[var(--accent-foreground)] font-semibold text-[0.75rem] transition-colors">Upload</button></div>' +
+          '<div class="p-8 flex flex-col items-center justify-center text-center gap-2"><div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center mb-2">' + icon("FileText", "w-5 h-5 text-[var(--primary)] opacity-80") + "</div>" +
+          '<span class="text-[0.85rem] font-semibold text-[var(--foreground)]">No files added yet</span><span class="text-[0.75rem] text-[var(--muted-foreground)]">Upload documents, contracts or notes.</span></div></div>';
+      }
+
+      /* ---------------- SubscriptionTab.tsx ---------------- */
+      function fact(label, value, o) {
+        o = o || {};
+        return '<div class="flex flex-col gap-1.5 min-w-0 ' + (o.wide ? "col-span-2" : "") + '"><span class="text-[0.75rem] font-bold text-[var(--muted-foreground)] uppercase tracking-wider">' + esc(label) + "</span>" +
+          (o.href ? '<a href="' + CRM.href(o.href) + '" class="text-[0.9rem] font-medium text-[var(--primary)] hover:underline truncate">' + esc(value) + "</a>" :
+            '<span class="text-[0.9rem] font-medium truncate ' + (o.tone === "danger" ? "text-[var(--destructive)]" : "text-[var(--foreground)]") + '">' + esc(value) + "</span>") + "</div>";
+      }
+      function invoiceTotalOf(c) {
+        var v = C.monthlyValue(c, K.useBundles(), K.usePlans());
+        return c.subscription.period === "ANNUALLY" ? v * 12 : v;
+      }
+      function subscriptionTab(c) {
+        var plans = K.usePlans(), bundles = K.useBundles();
+        var s = c.subscription;
+        var sub = C.subscriptionLabel(s, bundles, plans);
+        var health = C.getHealth(c);
+        var invoiceTotal = invoiceTotalOf(c);
+        var included = sub.item && "planCodes" in sub.item ? sub.item.planCodes.map(function (code) { return plans.find(function (p) { return p.code === code; }); }).filter(Boolean) : [];
+        var mult = s.period === "ANNUALLY" ? 12 : 1;
+        var h = '<div class="grid grid-cols-3 gap-6"><div class="col-span-2 flex flex-col gap-6">';
+        h += '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">' +
+          '<div class="px-6 py-4 border-b border-[var(--border)] bg-[var(--background)] flex items-center justify-between"><h3 class="text-[0.95rem] font-heading font-bold m-0 flex items-center gap-2">' + icon("Package", "w-4 h-4 text-[var(--primary)]") + " Current subscription</h3>" + ui.statusBadge(health.id, health.label) + "</div>" +
+          '<div class="p-6 grid grid-cols-4 gap-y-6 gap-x-6">' +
+          fact(s.kind === "bundle" ? "Bundle group" : "Product", sub.group) +
+          fact(s.kind === "bundle" ? "Bundle" : "Plan", sub.name) +
+          fact("Billing", K.PERIOD_LABEL[s.period] + " · " + (sub.item ? K.BILLING_MODEL_LABEL[sub.item.billingModel] : "")) +
+          fact("Users", s.users + (sub.item && "maxUsers" in sub.item ? " of " + sub.item.maxUsers : "")) +
+          fact("Started", fmt.formatDate(s.startedAt)) +
+          (s.trialEndsAt ? fact("Trial ends", fmt.formatDate(s.trialEndsAt) + " (" + fmt.formatRelative(s.trialEndsAt) + ")", { wide: true }) :
+            fact("Next renewal", fmt.formatDate(s.renewsAt) + " (" + fmt.formatRelative(s.renewsAt) + ")", { wide: true, tone: health.id === "overdue" ? "danger" : undefined })) +
+          fact("Storage", sub.item && "storageGb" in sub.item ? sub.item.storageGb.toLocaleString() + " GB" : "Standard") + "</div>" +
+          (included.length > 0 ? '<div class="px-6 py-4 border-t border-[var(--border)] bg-[var(--background)]"><div class="text-[0.75rem] font-bold text-[var(--muted-foreground)] uppercase tracking-wider mb-2">Included in this bundle</div><div class="flex flex-wrap gap-2">' +
+            included.map(function (p) {
+              var pr = K.productByCode(p.productCode);
+              return '<span class="px-3 py-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] text-[0.8rem] font-medium">' + esc(pr ? pr.name : "") + " · " + esc(p.name) + "</span>";
+            }).join("") + "</div></div>" : "") + "</div>";
+        h += '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden"><div class="px-6 py-4 border-b border-[var(--border)] bg-[var(--background)] flex items-center justify-between"><h3 class="text-[0.95rem] font-heading font-bold m-0 flex items-center gap-2">' + icon("PlusCircle", "w-4 h-4 text-[var(--primary)]") + " Add-ons</h3></div>" +
+          (s.addOns.length === 0 ? '<p class="px-6 py-6 m-0 text-[0.88rem] text-[var(--muted-foreground)]">No add-ons on this subscription.</p>' :
+            '<ul class="divide-y divide-[var(--border)]">' + s.addOns.map(function (a) {
+              return '<li class="px-6 py-4 flex items-center justify-between text-[0.9rem]"><span class="font-medium">' + esc(a.name) + '</span><span class="text-[var(--muted-foreground)]">' + esc(fmt.formatMoney(a.amount)) + " / " + (a.frequency === "MONTHLY" ? "month" : "year") + "</span></li>";
+            }).join("") + "</ul>") + "</div>";
+        h += "</div>";
+        h += '<div class="col-span-1"><div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden flex flex-col">' +
+          '<div class="px-6 py-4 border-b border-[var(--border)] bg-[var(--background)]"><h3 class="text-[0.95rem] font-heading font-bold m-0 flex items-center gap-2">' + icon("Receipt", "w-4 h-4 text-[var(--primary)]") + " " + (health.id === "overdue" ? "Outstanding invoice" : "Next invoice") + "</h3></div>" +
+          '<div class="p-6 flex flex-col gap-4">' +
+          '<span class="text-[1.1rem] font-heading font-extrabold ' + (health.id === "overdue" ? "text-[var(--destructive)]" : "text-[var(--foreground)]") + '">' + (health.id === "overdue" ? "Was due" : "Due") + " " + esc(fmt.formatDate(s.trialEndsAt || s.renewsAt)) + "</span>" +
+          '<div class="flex items-center justify-between text-[0.85rem]"><span class="text-[var(--muted-foreground)]">' + esc(sub.name) + " × " + s.users + '</span><span class="font-bold font-mono">' +
+          esc(fmt.formatMoney(invoiceTotal - s.addOns.reduce(function (t, a) { return t + a.amount; }, 0) * mult)) + "</span></div>" +
+          s.addOns.map(function (a) {
+            return '<div class="flex items-center justify-between text-[0.85rem]"><span class="text-[var(--muted-foreground)]">' + esc(a.name) + '</span><span class="font-bold font-mono">' + esc(fmt.formatMoney(a.amount * mult)) + "</span></div>";
+          }).join("") +
+          '<div class="h-px bg-[var(--border)]"></div><div class="flex items-center justify-between"><span class="text-[0.85rem] font-bold">Total</span><span class="text-[1rem] font-bold font-mono">' + esc(fmt.formatMoney(invoiceTotal)) + "</span></div>" +
+          (s.trialEndsAt ? '<p class="m-0 text-[0.8rem] text-[var(--info)]">Free until the trial ends.</p>' : "") +
+          ui.button("Send invoice", { cls: "mt-2", icon: "Send", attrs: "data-send-invoice" }) +
+          ui.button("Record offline payment", { variant: "outline", icon: "Banknote", attrs: "data-record-payment" }) +
+          '<a href="' + CRM.href("/crm/billing/payments?q=" + c.cicod + "&range=All+time") + '" class="text-center text-[0.82rem] font-semibold text-[var(--primary)]">View all payments</a>' +
+          "</div></div></div></div>";
+        return h;
+      }
+      function confirmSendInvoice(c) {
+        var invoiceTotal = invoiceTotalOf(c);
+        ui.confirm({
+          icon: "Send", title: "Send invoice?", confirmLabel: "Send invoice",
+          description: "A " + esc(fmt.formatMoney(invoiceTotal)) + " invoice will be emailed to <b>" + esc(c.email) + "</b>.",
+        }).then(function (r) {
+          if (!r) return;
+          C.logActivity(c.cicod, { kind: "invoice", title: "Invoice sent", body: fmt.formatMoney(invoiceTotal) + " invoice emailed to " + c.email + "." });
+          CRM.toast.success("Invoice sent to " + c.email);
+        });
+      }
+
+      /* ---------------- BillingHistoryTab.tsx ---------------- */
+      function billingHistoryTab(c) {
+        var payments = B.usePayments().filter(function (p) { return p.cicod === c.cicod; });
+        var shown = payments.slice(0, 8);
+        var h = '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden flex flex-col">' +
+          '<div class="px-6 py-4 border-b border-[var(--border)] bg-[var(--background)] flex items-center justify-between"><h3 class="text-[0.95rem] font-heading font-bold m-0 flex items-center gap-2">' + icon("FileText", "w-4 h-4 text-[var(--primary)]") + " Payment history</h3>" +
+          (payments.length > shown.length ? '<a href="' + CRM.href("/crm/billing/payments?q=" + c.cicod + "&range=All+time") + '" class="text-[0.82rem] font-semibold text-[var(--primary)]">All ' + payments.length + " payments</a>" : "") + "</div>";
+        if (shown.length === 0) {
+          h += '<p class="px-6 py-8 m-0 text-center text-[0.88rem] text-[var(--muted-foreground)]">' + (c.subscription.trialEndsAt ? "No payments yet: the customer is still on a free trial." : "No payments recorded yet.") + "</p>";
+        } else {
+          h += '<div class="overflow-x-auto w-full"><table class="w-full text-left border-collapse"><thead class="bg-[var(--card)] border-b border-[var(--border)]"><tr>' +
+            ["Date", "Invoice", "Type", "Method", "Amount", "Status"].map(function (t) {
+              return '<th class="px-6 py-3.5 text-[0.72rem] font-bold font-heading text-[var(--muted-foreground)] uppercase tracking-wider whitespace-nowrap ' + (t === "Amount" ? "text-right" : "") + '">' + t + "</th>";
+            }).join("") + "</tr></thead><tbody>" +
+            shown.map(function (p) {
+              return '<tr class="border-b border-[var(--border)] last:border-0 hover:bg-[var(--sb-hover)] transition-colors">' +
+                '<td class="px-6 py-3.5 text-[0.85rem] whitespace-nowrap">' + esc(BA.formatDateTime(B.lastAttemptAt(p))) + "</td>" +
+                '<td class="px-6 py-3.5 text-[0.85rem] font-mono whitespace-nowrap">' + esc(p.invoiceNo) + "</td>" +
+                '<td class="px-6 py-3.5 text-[0.85rem]">' + esc(p.kind) + "</td>" +
+                '<td class="px-6 py-3.5 text-[0.85rem] whitespace-nowrap">' + esc(p.method) + (p.attempts.length > 1 ? " · " + p.attempts.length + " attempts" : "") + "</td>" +
+                '<td class="px-6 py-3.5 text-[0.85rem] font-mono text-right whitespace-nowrap">' + esc(fmt.formatMoney(p.amount)) + "</td>" +
+                '<td class="px-6 py-3.5">' + ui.statusBadge(B.paymentStatus(p)) + "</td></tr>";
+            }).join("") + "</tbody></table></div>";
+        }
+        return h + "</div>";
+      }
+
+      /* ---------------- Shared static table bits (UserManagementTab / TicketsTab) ---------------- */
+      var STH = "px-6 py-3.5 text-[0.75rem] font-bold text-[var(--muted-foreground)] uppercase tracking-wider whitespace-nowrap";
+      function staticPager(text) {
+        return '<div class="p-4 border-t border-[var(--border)] bg-[var(--background)] flex items-center justify-between"><span class="text-[0.85rem] text-[var(--muted-foreground)]">' + text + '</span><div class="flex items-center gap-1">' +
+          ui.button(icon("ChevronLeft", "w-4 h-4 mr-1") + " Prev", { variant: "ghost", size: "sm", cls: "h-8 px-2 text-[var(--muted-foreground)] font-medium", disabled: true }) +
+          ui.button("1", { variant: "outline", size: "sm", cls: "h-8 w-8 p-0 border-[var(--border)] bg-[var(--card)] text-[var(--primary)] font-bold shadow-sm" }) +
+          ui.button("Next " + icon("ChevronRight", "w-4 h-4 ml-1"), { variant: "ghost", size: "sm", cls: "h-8 px-2 text-[var(--muted-foreground)] font-medium", disabled: true }) +
+          "</div></div>";
+      }
+
+      /* ---------------- UserManagementTab.tsx ---------------- */
+      var MOCK_USERS = [{ id: 1, name: "Obiora Lebechukwu", email: "obiora.lebechukwu@cicod.com", phone: "ng9078520406", role: "SUPERADMIN", createdBy: "Cicod -", createdTime: "21-09-2026 12:37:26 PM", status: "Active" }];
+      function userManagementTab() {
+        var td = "px-6 py-4 text-[0.85rem] text-[var(--muted-foreground)] whitespace-nowrap";
+        return '<div class="animate-in fade-in duration-300"><div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden flex flex-col">' +
+          '<div class="px-6 py-4 border-b border-[var(--border)] bg-[var(--background)] flex items-center justify-between"><h3 class="text-[0.95rem] font-heading font-bold m-0 flex items-center gap-2">' + icon("Users", "w-4 h-4 text-[var(--primary)]") + " User Management</h3></div>" +
+          '<div class="p-6 flex flex-wrap gap-6 items-end justify-between border-b border-[var(--border)] bg-[var(--background)]">' +
+          '<div class="flex flex-col gap-1.5"><label class="text-[0.75rem] font-bold text-[var(--muted-foreground)] uppercase tracking-wider">Filter By</label><div class="flex items-center gap-3">' +
+          ui.select({ value: state.users.filter, options: ["Name", "Email", "Role"], placeholder: "Select Filter", cls: "w-[180px] h-[2.8rem]", name: "um-filter" }) +
+          '<div class="relative">' + icon("Search", "absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted-foreground)]") +
+          '<input id="um-search" type="text" placeholder="Search..." class="w-[240px] h-[2.8rem] pl-9 pr-4 rounded-md border-[1.5px] border-[var(--input)] bg-[var(--background)] text-[0.85rem] focus:outline-none focus:border-[var(--ring)] transition-all shadow-sm" /></div></div></div>' +
+          '<div class="flex flex-col gap-1.5"><label class="text-[0.75rem] font-bold text-[var(--muted-foreground)] uppercase tracking-wider">Show records</label>' +
+          ui.select({ value: state.users.records, options: ["All", "10", "50", "100"], placeholder: "All", cls: "w-[120px] h-[2.8rem]", name: "um-records" }) + "</div></div>" +
+          '<div class="overflow-x-auto w-full"><table class="w-full text-left border-collapse min-w-[1000px]"><thead class="bg-[var(--muted)]/50 border-b border-[var(--border)]"><tr>' +
+          ["#", "Name", "Email Address", "Phone Number", "Role", "Created By", "Created Time", "Status"].map(function (t) { return '<th class="' + STH + '">' + t + "</th>"; }).join("") +
+          '</tr></thead><tbody class="divide-y divide-[var(--border)]">' + MOCK_USERS.map(function (u) {
+            return '<tr class="hover:bg-[var(--muted)]/30 transition-colors"><td class="' + td + '">' + u.id + "</td>" +
+              '<td class="px-6 py-4 text-[0.85rem] font-medium text-[var(--foreground)] whitespace-nowrap">' + esc(u.name) + "</td>" +
+              '<td class="' + td + '">' + esc(u.email) + '</td><td class="' + td + '">' + esc(u.phone) + '</td><td class="' + td + '">' + esc(u.role) + "</td>" +
+              '<td class="' + td + '">' + esc(u.createdBy) + '</td><td class="' + td + '">' + esc(u.createdTime) + "</td>" +
+              '<td class="px-6 py-4 whitespace-nowrap">' + ui.badge(esc(u.status), "success", "px-3 py-1 font-bold shadow-none tracking-wider text-[0.75rem] uppercase") + "</td></tr>";
+          }).join("") + "</tbody></table></div>" +
+          staticPager("Showing 1 to 1 of 1 records") + "</div></div>";
+      }
+
+      /* ---------------- TicketsTab.tsx ---------------- */
+      var MOCK_TICKETS = [
+        { id: "TCK-9901", customerName: "Obiora", summary: "Unable to process payment", queue: "Billing", queueType: "Dispute", priority: "High", reportedBy: "Adeola Adesina", createdTime: "22-10-2026 14:30", status: "Open" },
+        { id: "TCK-9902", customerName: "Obiora", summary: "Account locked out", queue: "Support", queueType: "Access", priority: "Critical", reportedBy: "System", createdTime: "21-10-2026 09:15", status: "Resolved" },
+      ];
+      function ticketsTab() {
+        var tdm = "px-6 py-4 text-[0.85rem] text-[var(--muted-foreground)] whitespace-nowrap";
+        return '<div class="animate-in fade-in duration-300"><div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden flex flex-col">' +
+          '<div class="px-6 py-4 border-b border-[var(--border)] bg-[var(--background)] flex items-center justify-between"><h3 class="text-[0.95rem] font-heading font-bold m-0 flex items-center gap-2">' + icon("Ticket", "w-4 h-4 text-[var(--primary)]") + " Tickets</h3>" +
+          ui.button("Create Ticket", { cls: "h-8 bg-[var(--primary)] hover:bg-[var(--primary)]/90 text-[var(--primary-foreground)] font-semibold text-[0.8rem] rounded-full px-5 shadow-sm border-none", icon: "Plus", iconCls: "w-3.5 h-3.5 mr-1", attrs: "data-ticket-new" }) + "</div>" +
+          '<div class="overflow-x-auto w-full"><table class="w-full text-left border-collapse min-w-[1000px]"><thead class="bg-[var(--muted)]/50 border-b border-[var(--border)]"><tr>' +
+          ["Ticket ID", "Customer Name", "Summary", "Queue", "Queue Type", "Priority", "Reported By", "Created Time", "Status"].map(function (t) { return '<th class="' + STH + '">' + t + "</th>"; }).join("") +
+          '</tr></thead><tbody class="divide-y divide-[var(--border)]">' +
+          (MOCK_TICKETS.length > 0 ? MOCK_TICKETS.map(function (t) {
+            return '<tr class="hover:bg-[var(--muted)]/30 transition-colors">' +
+              '<td class="px-6 py-4 text-[0.85rem] font-semibold text-[var(--primary)] hover:underline cursor-pointer whitespace-nowrap">' + esc(t.id) + "</td>" +
+              '<td class="px-6 py-4 text-[0.85rem] font-medium text-[var(--foreground)] whitespace-nowrap">' + esc(t.customerName) + "</td>" +
+              '<td class="px-6 py-4 text-[0.85rem] text-[var(--foreground)] truncate max-w-[200px]" title="' + esc(t.summary) + '">' + esc(t.summary) + "</td>" +
+              '<td class="' + tdm + '">' + esc(t.queue) + '</td><td class="' + tdm + '">' + esc(t.queueType) + "</td>" +
+              '<td class="px-6 py-4 whitespace-nowrap"><span class="text-[0.75rem] font-bold uppercase tracking-wider ' + (t.priority === "Critical" ? "text-[var(--destructive)]" : "text-[#F59E0B]") + '">' + esc(t.priority) + "</span></td>" +
+              '<td class="' + tdm + '">' + esc(t.reportedBy) + '</td><td class="' + tdm + '">' + esc(t.createdTime) + "</td>" +
+              '<td class="px-6 py-4 whitespace-nowrap">' + ui.badge(esc(t.status), t.status === "Open" ? "success" : "secondary", "px-2.5 py-0.5 rounded-full font-bold shadow-none text-[0.75rem]") + "</td></tr>";
+          }).join("") : '<tr><td colspan="9" class="px-6 py-12 text-center text-[0.85rem] text-[var(--muted-foreground)]">No record available.</td></tr>') +
+          "</tbody></table></div>" + staticPager("Showing 1 to 2 of 2 records") + "</div></div>";
+      }
+      /** The tab's own "Add Ticket" dialog (a plain overlay, not <Modal>: no Esc / overlay close, like the TSX). */
+      function openTicketModal() {
+        var lab = function (t, req) { return '<label class="text-[0.8rem] font-bold text-[var(--foreground)]">' + t + (req ? ' <span class="text-[var(--destructive)]">*</span>' : "") + "</label>"; };
+        var inp = "h-10 px-3 rounded-md border border-[var(--input)] bg-[var(--background)] text-[0.9rem] focus:outline-none focus:border-[var(--ring)] focus:ring-1 focus:ring-[var(--ring)]";
+        var dis = "h-10 px-3 rounded-md border border-[var(--input)] bg-[var(--muted)]/50 text-[0.9rem] text-[var(--muted-foreground)] cursor-not-allowed";
+        var sel = function (label, options, ph) { return '<div class="flex flex-col gap-1.5">' + lab(label, true) + ui.select({ options: options, placeholder: ph, cls: "h-10 w-full" }) + "</div>"; };
+        var el = document.createElement("div");
+        el.className = "fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm modal-backdrop-enter";
+        el.innerHTML = '<div class="bg-[var(--card)] w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden modal-dialog-enter">' +
+          '<div class="px-6 py-4 border-b border-[var(--border)] flex items-center justify-between bg-[var(--background)]"><h2 class="text-[1.1rem] font-heading font-bold text-[var(--foreground)] flex items-center gap-2">' + icon("Ticket", "w-5 h-5 text-[var(--primary)]") + " Add Ticket</h2>" +
+          '<button type="button" data-ticket-close class="p-2 rounded-full hover:bg-[var(--muted)] text-[var(--muted-foreground)] transition-colors">' + icon("X", "w-5 h-5") + "</button></div>" +
+          '<form><div class="p-6 grid grid-cols-2 gap-6 max-h-[70vh] overflow-y-auto">' +
+          '<div class="flex flex-col gap-1.5">' + lab("Customer Name") + '<input type="text" value="Obiora" disabled class="' + dis + '" /></div>' +
+          '<div class="flex flex-col gap-1.5">' + lab("Customer Number") + '<input type="text" value="ng9078520406" disabled class="' + dis + '" /></div>' +
+          sel("Queue", ["Billing", "Support", "Technical", "Sales"], "Select Queue") +
+          sel("Queue Type", ["Dispute", "Inquiry", "Request", "Issue"], "Select Type") +
+          sel("Priority", ["Low", "Medium", "High", "Critical"], "Select Priority") +
+          sel("Complaint Source", ["Email", "Phone", "Portal", "Chat"], "Select Source") +
+          '<div class="flex flex-col gap-1.5 col-span-2">' + lab("Reported By") + '<input type="text" value="Adeola Adesina" class="' + inp + '" /></div>' +
+          '<div class="flex flex-col gap-1.5 col-span-2">' + lab("Summary", true) + '<input type="text" required placeholder="Enter brief summary of the issue" class="' + inp + '" /></div>' +
+          '<div class="flex flex-col gap-1.5 col-span-2">' + lab("Description") + '<textarea rows="4" placeholder="Provide detailed description of the ticket..." class="p-3 rounded-md border border-[var(--input)] bg-[var(--background)] text-[0.9rem] focus:outline-none focus:border-[var(--ring)] focus:ring-1 focus:ring-[var(--ring)] resize-none"></textarea></div>' +
+          "</div>" +
+          '<div class="px-6 py-4 border-t border-[var(--border)] bg-[var(--muted)]/30 flex justify-end gap-3">' +
+          ui.button("Cancel", { variant: "outline", cls: "px-6 font-semibold border-[var(--input)]", attrs: "data-ticket-close" }) +
+          ui.button("Create", { type: "submit", cls: "bg-[var(--primary)] hover:bg-[var(--primary)]/90 text-white px-8 font-semibold border-none" }) +
+          "</div></form></div>";
+        document.body.appendChild(el);
+        el.addEventListener("click", function (e) { if (e.target.closest("[data-ticket-close]")) el.remove(); });
+        el.querySelector("form").addEventListener("submit", function (e) { e.preventDefault(); el.remove(); CRM.toast.success("Ticket created successfully!"); });
+      }
+
+      /* ---------------- ActivityTab.tsx ---------------- */
+      var KIND = {
+        note: { icon: "StickyNote", tone: "bg-[var(--accent)] text-[var(--primary)]" },
+        status: { icon: "ShieldAlert", tone: "bg-[rgba(239,68,68,.12)] text-[var(--destructive)]" },
+        lifecycle: { icon: "Flag", tone: "bg-[rgba(59,130,246,.12)] text-[var(--info)]" },
+        payment: { icon: "CreditCard", tone: "bg-[rgba(31,157,115,.12)] text-[var(--success)]" },
+        invoice: { icon: "Receipt", tone: "bg-[rgba(31,157,115,.12)] text-[var(--success)]" },
+        ticket: { icon: "Ticket", tone: "bg-[rgba(245,158,11,.12)] text-[var(--warning)]" },
+        created: { icon: "UserPlus", tone: "bg-[var(--muted)] text-[var(--muted-foreground)]" },
+      };
+      var FILTERS = [
+        { id: "all", label: "All", test: function () { return true; } },
+        { id: "notes", label: "Notes", test: function (a) { return a.kind === "note"; } },
+        { id: "billing", label: "Billing", test: function (a) { return a.kind === "payment" || a.kind === "invoice"; } },
+        { id: "account", label: "Account", test: function (a) { return a.kind === "status" || a.kind === "lifecycle" || a.kind === "created"; } },
+        { id: "tickets", label: "Tickets", test: function (a) { return a.kind === "ticket"; } },
+      ];
+      function activityTab(c) {
+        var items = c.activity.filter(FILTERS.find(function (f) { return f.id === state.activityFilter; }).test);
+        var h = '<div class="grid grid-cols-3 gap-6"><div class="col-span-2 bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">' +
+          '<div class="px-6 py-4 border-b border-[var(--border)] bg-[var(--background)] flex items-center justify-between gap-4"><h3 class="text-[0.95rem] font-heading font-bold m-0">Timeline</h3>' +
+          '<div class="flex items-center gap-1" role="tablist" aria-label="Filter activity">' + FILTERS.map(function (f) {
+            return '<button type="button" role="tab" data-activity-filter="' + f.id + '" aria-selected="' + (state.activityFilter === f.id) + '" class="' +
+              cn("px-3 py-1 rounded-full text-[0.78rem] font-semibold transition-colors", state.activityFilter === f.id ? "bg-[var(--secondary)] text-[var(--secondary-foreground)]" : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]") + '">' + f.label + "</button>";
+          }).join("") + "</div></div>";
+        if (items.length === 0) h += '<p class="p-10 m-0 text-center text-[0.88rem] text-[var(--muted-foreground)]">Nothing here yet.</p>';
+        else {
+          h += '<ol class="p-6 flex flex-col">' + items.map(function (a, i) {
+            var k = KIND[a.kind];
+            return '<li class="flex gap-4"><div class="flex flex-col items-center"><span class="' + cn("w-8 h-8 rounded-full flex items-center justify-center shrink-0", k.tone) + '">' + icon(k.icon, "w-4 h-4") + "</span>" +
+              (i < items.length - 1 ? '<span class="w-px flex-1 bg-[var(--border)] my-1"></span>' : "") + "</div>" +
+              '<div class="pb-6 min-w-0 flex-1"><div class="flex items-baseline justify-between gap-4"><span class="font-semibold text-[0.9rem] text-[var(--foreground)]">' + esc(a.title) + "</span>" +
+              '<span class="text-[0.75rem] text-[var(--muted-foreground)] whitespace-nowrap">' + esc(fmt.formatDate(a.at)) + "</span></div>" +
+              (a.body ? '<p class="m-0 mt-1 text-[0.85rem] text-[var(--muted-foreground)] whitespace-pre-line">' + esc(a.body) + "</p>" : "") +
+              '<span class="text-[0.75rem] text-[var(--muted-foreground)]">by ' + esc(a.by) + "</span></div></li>";
+          }).join("") + "</ol>";
+        }
+        h += "</div>" +
+          '<form data-note-form class="col-span-1 bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden flex flex-col h-max">' +
+          '<div class="px-6 py-4 border-b border-[var(--border)] bg-[var(--background)]"><h3 class="text-[0.95rem] font-heading font-bold m-0 flex items-center gap-2">' + icon("StickyNote", "w-4 h-4 text-[var(--primary)]") + " Add a note</h3></div>" +
+          '<div class="p-6 flex flex-col gap-4"><label for="new-note" class="sr-only">Note</label>' +
+          '<textarea id="new-note" rows="7" placeholder="First line becomes the title.&#10;Add details below it." class="p-4 rounded-md border-[1.5px] border-[var(--input)] bg-[var(--background)] text-[0.9rem] leading-relaxed focus:outline-none focus:border-[var(--ring)] resize-none">' + esc(state.note) + "</textarea>" +
+          ui.button("Add note", { type: "submit", disabled: !state.note.trim(), cls: "self-end px-6", icon: "Send", attrs: "data-note-submit" }) +
+          "</div></form></div>";
+        return h;
+      }
+
+      /* ---------------- CustomerView ---------------- */
+      function find() {
+        return C.useCustomers().find(function (c) { return c.cicod === id || c.domain === id; });
+      }
+
+      function render() {
+        var customer = find();
+        if (!customer) {
+          root.className = "";
+          CRM.render(root, '<div class="flex flex-col items-center justify-center text-center gap-3 py-24 border border-dashed border-[var(--border)] rounded-xl bg-[var(--card)]">' +
+            '<div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center">' + icon("SearchX", "w-5 h-5 text-[var(--primary)]") + "</div>" +
+            '<p class="font-heading font-bold text-[1.1rem] m-0">No customer with ID “' + esc(id) + "”</p>" +
+            '<p class="text-[var(--muted-foreground)] m-0">It may have been removed, or the link is wrong.</p>' +
+            '<a href="' + CRM.href(CUSTOMERS) + '">' + ui.button("Back to customers", { variant: "outline" }) + "</a></div>");
+          return;
+        }
+        root.className = "flex flex-col gap-6 max-w-[1600px] w-full mx-auto";
+        var activeTab = resolveTab(CRM.query().get("tab") || undefined);
+        // <div key={activeTab} className="animate-in …">: the fade only replays when the tab changes.
+        var animate = activeTab !== lastTab;
+        lastTab = activeTab;
+
+        var content = "";
+        if (activeTab === "overview") {
+          content = '<div class="grid grid-cols-3 gap-6"><div class="col-span-2 flex flex-col gap-6">' + onboardingCard(customer) + profileInformation(customer) + contactPersons(customer) + "</div>" +
+            '<div class="col-span-1 flex flex-col gap-6">' + businessStructure() + attachedFiles() + "</div></div>";
+        } else if (activeTab === "billing") {
+          content = '<div class="flex flex-col gap-6">' + subscriptionTab(customer) + billingHistoryTab(customer) + "</div>";
+        } else if (activeTab === "users") content = userManagementTab();
+        else if (activeTab === "tickets") content = ticketsTab();
+        else if (activeTab === "activity") content = activityTab(customer);
+
+        var out = customerHeader(customer) + healthAlert(customer) + kpiStrip(customer) +
+          customerTabs(activeTab, customer.cicod, { tickets: customer.openTickets }) +
+          '<div data-tab-content class="' + (animate ? "animate-in fade-in duration-300" : "") + '">' + content + "</div>";
+        CRM.render(root, out);
+      }
+
+      function goTab(t) {
+        var c = find();
+        CRM.setParams({ tab: t }, { push: true });
+        render();
+      }
+      window.addEventListener("popstate", function () { CRM.setParams({}); render(); });
+
+      root.addEventListener("click", function (e) {
+        var c = find(), t;
+        if (!c) return;
+        if ((t = e.target.closest("[data-tab-link]"))) {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+          e.preventDefault();
+          goTab(t.getAttribute("data-tab-link"));
+          return;
+        }
+        if (e.target.closest("[data-create-ticket]")) { goTab("tickets"); return; }
+        if (e.target.closest("[data-edit-profile]")) { openEditProfile(c); return; }
+        if ((t = e.target.closest("[data-header-actions]"))) { headerActions(t, c); return; }
+        if (e.target.closest("[data-record-payment]")) { BA.openRecordPayment(c, function () {}); return; }
+        if (e.target.closest("[data-send-trial-reminder]")) { C.logActivity(c.cicod, { kind: "note", title: "Trial reminder sent" }); CRM.toast.success("Trial reminder sent"); return; }
+        if (e.target.closest("[data-advance]")) {
+          var next = nextStage(c);
+          if (!next) return;
+          C.updateCustomer(c.cicod, { lifecycle: next.id });
+          C.logActivity(c.cicod, { kind: "lifecycle", title: 'Moved to "' + next.label + '"' });
+          CRM.toast.success("Marked as “" + next.label + "”");
+          return;
+        }
+        if (e.target.closest("[data-bs-add]")) { openBusinessStructure(); return; }
+        if (e.target.closest("[data-send-invoice]")) { confirmSendInvoice(c); return; }
+        if (e.target.closest("[data-ticket-new]")) { openTicketModal(); return; }
+        if ((t = e.target.closest("[data-activity-filter]"))) { state.activityFilter = t.getAttribute("data-activity-filter"); render(); return; }
+      });
+      root.addEventListener("crm:select", function (e) {
+        if (e.detail.name === "um-filter") state.users.filter = e.detail.value;
+        if (e.detail.name === "um-records") state.users.records = e.detail.value;
+      });
+      // Activity note: only the submit button depends on the text, so don't re-render the textarea while typing.
+      root.addEventListener("input", function (e) {
+        if (e.target.id !== "new-note") return;
+        state.note = e.target.value;
+        var b = CRM.$("[data-note-submit]", root);
+        if (b) b.disabled = !state.note.trim();
+      });
+      root.addEventListener("submit", function (e) {
+        if (!e.target.matches("[data-note-form]")) return;
+        e.preventDefault();
+        var c = find();
+        if (!state.note.trim()) return;
+        var lines = state.note.trim().split("\n");
+        var rest = lines.slice(1).join("\n");
+        state.note = "";
+        C.logActivity(c.cicod, { kind: "note", title: lines[0].slice(0, 80), body: rest || undefined });
+        CRM.toast.success("Note added");
+      });
+
+      CRM.watch([C.customersStore, K.plansStore, K.bundlesStore, B.paymentsStore, B.policiesStore, B.pausesStore], render);
+    });
+  </script>
+</body>
+</html>

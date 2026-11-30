@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>My profile · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/editor.js"></script>
+  <script src="../assets/js/shared/settings-shared.js"></script>
+</head>
+<!-- Next.js: src/app/crm/settings/profile/page.tsx -> src/app/crm/settings/components/ProfileView.tsx  (route "/crm/settings/profile") -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/settings/profile">
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, raw = CRM.raw, esc = CRM.esc, ui = CRM.ui, cn = CRM.cn, fmt = CRM.fmt;
+      var S = CRM.lib("mock/settings"), SH = CRM.settingsShared;
+      var inputClass = CRM.editor.inputClass;
+
+      /* PersonalInfo is keyed by the saved values, so it starts fresh after every save. */
+      var personal = null;
+      function personalState(me) {
+        var key = me.name + "|" + me.phone;
+        if (!personal || personal.key !== key) personal = { key: key, name: me.name, phone: fmt.formatPhone(me.phone).replace("+234 ", "0"), errors: {} };
+        return personal;
+      }
+      var pw = { current: "", next: "", confirm: "" }, show = false;
+      var rules = function () {
+        return [
+          { label: "At least 8 characters", ok: pw.next.length >= 8 },
+          { label: "Includes a letter and a number", ok: /[a-z]/i.test(pw.next) && /\d/.test(pw.next) },
+          { label: "Different from your current password", ok: !!pw.next && pw.next !== pw.current },
+          { label: "Both new passwords match", ok: !!pw.confirm && pw.next === pw.confirm },
+        ];
+      };
+      var ready = function () { return !!pw.current && rules().every(function (r) { return r.ok; }); };
+
+      function personalInfo(me) {
+        var p = personalState(me);
+        var e164 = p.phone.trim() ? fmt.toE164(p.phone) : "";
+        var dirty = p.name.trim() !== me.name || (e164 === null ? p.phone : e164) !== me.phone;
+        var body = html`<div class="p-6 grid grid-cols-2 gap-5">
+            <label class="flex flex-col gap-1.5">
+              <span class="text-[0.85rem] font-bold">Full name</span>
+              <input id="pi-name" class="${inputClass}" value="${p.name}" />
+              ${p.errors.name ? html`<span class="text-[0.78rem] text-[var(--destructive)]">${p.errors.name}</span>` : ""}
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="text-[0.85rem] font-bold">Phone</span>
+              <input id="pi-phone" class="${inputClass}" value="${p.phone}" placeholder="0803 123 4567" />
+              ${p.errors.phone ? html`<span class="text-[0.78rem] text-[var(--destructive)]">${p.errors.phone}</span>` : e164 ? html`<span class="text-[0.78rem] text-[var(--muted-foreground)]">Saved as ${fmt.formatPhone(e164)}</span>` : ""}
+            </label>
+            <div class="flex flex-col gap-1.5 col-span-2">
+              <span class="text-[0.85rem] font-bold">Sign-in email</span>
+              <div class="h-[2.8rem] px-3 rounded-[8px] border-[1.5px] border-dashed border-[var(--border)] bg-[var(--muted)]/40 flex items-center gap-2 text-[0.95rem] text-[var(--muted-foreground)]">
+                ${raw(CRM.icon("Lock", "w-4 h-4"))}${me.email}
+              </div>
+              <span class="text-[0.78rem] text-[var(--muted-foreground)]">You sign in with this address. Ask an admin to change it.</span>
+            </div>
+          </div>
+          <div class="px-6 py-4 border-t border-[var(--border)] bg-[var(--background)] flex justify-end">
+            ${raw(ui.button("Save changes", { icon: "Save", disabled: !dirty, attrs: 'data-action="save-profile"' }))}
+          </div>`;
+        return SH.panel("Personal info", "", String(body));
+      }
+
+      function passwordCard() {
+        var field = function (k, label, autoComplete) {
+          return html`<label class="flex flex-col gap-1.5">
+            <span class="text-[0.85rem] font-bold">${label}</span>
+            <input id="${"pw-" + k}" type="${show ? "text" : "password"}" autocomplete="${autoComplete}" class="${inputClass}" value="${pw[k]}" />
+          </label>`;
+        };
+        var toggle = '<button type="button" data-action="toggle-show" class="text-[0.82rem] font-semibold text-[var(--primary)] flex items-center gap-1">' + CRM.icon(show ? "EyeOff" : "Eye", "w-4 h-4") + (show ? "Hide" : "Show") + " passwords</button>";
+        var body = html`<form data-password-form>
+          <div class="p-6 grid grid-cols-[1fr_260px] gap-6">
+            <div class="flex flex-col gap-4">
+              ${field("current", "Current password", "current-password")}
+              ${field("next", "New password", "new-password")}
+              ${field("confirm", "Confirm new password", "new-password")}
+            </div>
+            <div class="rounded-lg bg-[var(--background)] border border-[var(--border)] p-4 self-start">
+              <div class="text-[0.8rem] font-bold mb-2">Your new password needs</div>
+              <ul class="m-0 p-0 list-none flex flex-col gap-2 text-[0.83rem]" aria-label="Password rules">
+                ${rules().map(function (r) {
+                  return html`<li class="${cn("flex items-center gap-2", r.ok ? "text-[var(--success)]" : "text-[var(--muted-foreground)]")}">${raw(r.ok ? CRM.icon("Check", "w-4 h-4") : CRM.icon("Circle", "w-4 h-4"))}${r.label}</li>`;
+                })}
+              </ul>
+            </div>
+          </div>
+          <div class="px-6 py-4 border-t border-[var(--border)] bg-[var(--background)] flex justify-end">
+            ${raw(ui.button("Change password", { type: "submit", icon: "KeyRound", disabled: !ready() }))}
+          </div>
+        </form>`;
+        return SH.panel("Password", toggle, String(body));
+      }
+
+      function render() {
+        var me = S.useCurrentUser();
+        var mine = S.useAudit().filter(function (a) { return a.actor === fmt.CURRENT_USER; }).slice(0, 6);
+
+        var out = ui.pageHeader("My profile", "Your details and password. Your role is set by an admin.");
+        var access = html`<div class="p-6 flex flex-col gap-4">
+          <div class="flex items-center gap-3">${raw(SH.avatar(me.name))}<div><div class="font-heading font-bold">${me.name}</div><div class="text-[0.82rem] text-[var(--muted-foreground)]">${me.email}</div></div></div>
+          <dl class="grid grid-cols-[110px_1fr] gap-y-3 text-[0.88rem] m-0">
+            <dt class="text-[var(--muted-foreground)]">Role</dt><dd class="m-0 flex items-center gap-2">${raw(ui.badge(esc(S.roleName(me.roleId)), "secondary"))}<a href="${CRM.href("/crm/settings/roles?role=" + me.roleId)}" class="text-[0.8rem] font-semibold text-[var(--primary)]">What it allows</a></dd>
+            <dt class="text-[var(--muted-foreground)]">Status</dt><dd class="m-0">${raw(ui.statusBadge("Active"))}</dd>
+            <dt class="text-[var(--muted-foreground)]">Signed in</dt><dd class="m-0">${SH.ago(me.lastActiveAt)}</dd>
+          </dl>
+        </div>`;
+        var recent = mine.length === 0 ? '<p class="m-0 p-6 text-[0.85rem] text-[var(--muted-foreground)]">Nothing yet.</p>'
+          : String(html`<ul class="m-0 p-6 list-none flex flex-col gap-3">${mine.map(function (a) {
+            return html`<li class="text-[0.85rem]"><b>${a.action}</b> · ${a.target}<span class="block text-[0.78rem] text-[var(--muted-foreground)]">${SH.dateTime(a.at)}</span></li>`;
+          })}</ul>`);
+
+        out += '<div class="grid grid-cols-[1fr_380px] gap-6 items-start">' +
+          '<div class="flex flex-col gap-6 min-w-0">' + personalInfo(me) + passwordCard() + "</div>" +
+          '<div class="flex flex-col gap-6">' +
+          SH.panel("Access", "", String(access)) +
+          SH.panel("Your recent changes", '<a href="' + CRM.href("/crm/settings/audit?person=me") + '" class="text-[0.82rem] font-semibold text-[var(--primary)]">Audit log</a>', recent) +
+          "</div></div>";
+        CRM.render(root, out);
+      }
+
+      function saveProfile() {
+        var me = S.useCurrentUser(), p = personalState(me);
+        var e164 = p.phone.trim() ? fmt.toE164(p.phone) : "";
+        var e = {};
+        if (p.name.trim().split(/\s+/).length < 2) e.name = "Enter your first and last name";
+        if (e164 === null) e.phone = "Enter a Nigerian mobile number, e.g. 0803 123 4567";
+        if (Object.keys(e).length) { p.errors = e; render(); return; }
+        S.updateProfile(me.id, { name: p.name.trim(), phone: e164 || "" });
+        CRM.toast.success("Profile saved");
+        // The Next header re-renders from useCurrentUser(); core.js only repaints it on crm:urlchange.
+        window.dispatchEvent(new Event("crm:urlchange"));
+      }
+
+      root.addEventListener("click", function (e) {
+        var t = e.target.closest("[data-action]");
+        if (!t) return;
+        var a = t.getAttribute("data-action");
+        if (a === "save-profile") saveProfile();
+        else if (a === "toggle-show") { show = !show; render(); }
+      });
+      root.addEventListener("submit", function (e) {
+        if (!e.target.matches("[data-password-form]")) return;
+        e.preventDefault();
+        if (!ready()) return;
+        S.changePassword();
+        pw = { current: "", next: "", confirm: "" };
+        CRM.toast.success("Password changed. Other devices will be signed out.");
+        render();
+      });
+      root.addEventListener("input", function (e) {
+        var id = e.target.id, me = S.useCurrentUser();
+        if (id === "pi-name") { var p = personalState(me); p.name = e.target.value; p.errors = {}; }
+        else if (id === "pi-phone") { var p2 = personalState(me); p2.phone = e.target.value; p2.errors = {}; }
+        else if (id === "pw-current") pw.current = e.target.value;
+        else if (id === "pw-next") pw.next = e.target.value;
+        else if (id === "pw-confirm") pw.confirm = e.target.value;
+        else return;
+        render();
+      });
+
+      CRM.watch([S.usersStore, S.auditStore, S.rolesStore], render);
+    });
+  </script>
+</body>
+</html>

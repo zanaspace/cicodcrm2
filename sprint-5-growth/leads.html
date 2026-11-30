@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Leads · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/growth-stages.js"></script>
+</head>
+<!-- Next.js: src/app/crm/growth/leads/page.tsx -> components/LeadsView.tsx + NewLeadDrawer.tsx + stages.tsx  (route "/crm/growth/leads") -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/growth/leads">
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, ui = CRM.ui, cn = CRM.cn, esc = CRM.esc, T = ui.T;
+      var G = CRM.lib("mock/growth"), F = CRM.lib("format"), SET = CRM.lib("mock/settings");
+      var ST = CRM.growthStages;
+      var ANY = "All";
+
+      var state = {
+        query: CRM.query().get("q") || "",
+        pageSize: 10,
+        dragging: null, // lead being dragged on the board
+        over: null,     // drop target under the pointer
+      };
+
+      function params() {
+        var p = CRM.query();
+        return {
+          view: p.get("view") || "open",
+          layout: p.get("layout") === "board" ? "board" : "table",
+          source: p.get("source") || ANY,
+          owner: p.get("owner") || ANY,
+          page: Number(p.get("page") || 1),
+          q: p.get("q") || "",
+        };
+      }
+
+      /** LeadsView setParams: defaults are dropped from the URL, and any change other than page resets the page. */
+      function setParams(patch) {
+        var next = {};
+        Object.keys(patch).forEach(function (k) {
+          var v = patch[k];
+          next[k] = (v === null || v === "" || v === ANY || (k === "view" && v === "open") || (k === "layout" && v === "table") || (k === "page" && v === "1")) ? null : v;
+        });
+        if (!("page" in patch)) next.page = null;
+        CRM.setParams(next);
+        render();
+      }
+
+      // Search is typed into local state, then written to ?q= after 300 ms (same debounce as the TSX).
+      var qTimer = null;
+      function syncQuery() {
+        clearTimeout(qTimer);
+        if (state.query === params().q) return;
+        qTimer = setTimeout(function () { setParams({ q: state.query }); }, 300);
+      }
+
+      function filtered() {
+        var p = params();
+        var leads = G.leadsStore.get();
+        var base = leads.filter(function (l) {
+          var q = state.query.trim().toLowerCase();
+          if (q && [l.company, l.contact, l.email, l.phone, l.interest].join(" ").toLowerCase().indexOf(q) < 0) return false;
+          if (p.source !== ANY && l.source !== p.source) return false;
+          if (p.owner !== ANY && (p.owner === "Unassigned" ? l.owner : l.owner !== p.owner)) return false;
+          return true;
+        });
+        var counts = {};
+        G.LEAD_VIEWS.forEach(function (v) { counts[v.id] = base.filter(v.test).length; });
+        var viewDef = G.LEAD_VIEWS.find(function (v) { return v.id === p.view; }) || G.LEAD_VIEWS[0];
+        var rows = base.filter(viewDef.test).sort(function (a, b) {
+          return (a.nextFollowUp || "9999").localeCompare(b.nextFollowUp || "9999") || b.createdAt.localeCompare(a.createdAt);
+        });
+        return { base: base, counts: counts, rows: rows };
+      }
+
+      function findLead(id) { return G.leadsStore.get().find(function (l) { return l.id === id; }); }
+      function open(l) { CRM.go("/crm/growth/leads/" + l.id); }
+      function nextStage(id) { var s = G.stagesStore.get(); var i = s.findIndex(function (x) { return x.id === id; }); return i >= 0 ? s[i + 1] : undefined; }
+      function move(l, to) { G.moveLead(l.id, to.id); CRM.toast.success(l.company + " moved to " + to.label); }
+      function win(l) { CRM.go("/crm/growth/leads/" + l.id + "?convert=1"); }
+
+      function askLose(l) {
+        ui.confirm({
+          tone: "danger", icon: "XCircle",
+          title: "Mark " + l.company + " as lost?",
+          description: "The lead leaves the open pipeline. You can reopen it later from the Lost view.",
+          reasons: G.LOST_REASONS,
+          confirmLabel: "Mark as lost",
+        }).then(function (r) {
+          if (!r) return;
+          G.markLost(l.id, r.reason || "Other", r.note || "");
+          CRM.toast.success(l.company + " marked as lost");
+        });
+      }
+      function changeStage(l) {
+        ST.openMoveStage({ lead: l, onConvert: function () { win(l); }, onLose: function () { askLose(l); } });
+      }
+      function manage() { ST.openManageStages({}); }
+
+      function actionsFor(l) {
+        var next = nextStage(l.stage);
+        var isOpen = G.isOpenStage(l.stage);
+        var a = [{ label: "Open lead", icon: "Eye", onSelect: function () { open(l); } }];
+        if (next) a.push({ label: "Move to " + next.label, icon: "ArrowRight", onSelect: function () { move(l, next); } });
+        if (isOpen) a.push({ label: "Change stage…", icon: "Shuffle", onSelect: function () { changeStage(l); } });
+        if (l.owner !== F.CURRENT_USER && isOpen) a.push({ label: "Assign to me", icon: "UserCheck", onSelect: function () { G.assignLead(l.id, F.CURRENT_USER); CRM.toast.success(l.company + " assigned to you"); } });
+        if (isOpen) a.push({ label: "Mark as lost", icon: "XCircle", danger: true, onSelect: function () { askLose(l); } });
+        return a;
+      }
+
+      /* ---------------- New lead drawer (NewLeadDrawer.tsx) ---------------- */
+      var inputClass = "w-full h-10 px-3 rounded-md border-[1.5px] border-[var(--input)] bg-[var(--background)] text-[0.9rem] focus:outline-none focus:border-[var(--ring)]";
+      function fld(label, required, error, hint, control) {
+        return '<label class="flex flex-col gap-1.5"><span class="text-[0.85rem] font-bold">' + esc(label) + (required ? '<span class="text-[var(--destructive)]"> *</span>' : "") + "</span>" + control +
+          (error ? '<span role="alert" class="text-[0.78rem] text-[var(--destructive)]">' + esc(error) + "</span>" : hint ? '<span class="text-[0.78rem] text-[var(--muted-foreground)]">' + esc(hint) + "</span>" : "") + "</label>";
+      }
+      var drawer = null;
+      function openNewLead() {
+        if (drawer) return;
+        var v = { company: "", contact: "", email: "", phone: "", sector: "", source: "", owner: F.CURRENT_USER, interest: "" };
+        var errors = {};
+        var SECTORS = SET.useSectors();
+        var form = function () {
+          var e164 = F.toE164(v.phone);
+          var input = function (k, ph, extra) { return '<input data-keep="nl-' + k + '" name="' + k + '" ' + (extra || "") + ' class="' + inputClass + '" value="' + esc(v[k]) + '" placeholder="' + esc(ph) + '" />'; };
+          return '<form id="new-lead-form" novalidate class="flex flex-col gap-5">' +
+            fld("Company", true, errors.company, "", input("company", "e.g. Adaeze Stores")) +
+            fld("Contact person", true, errors.contact, "", input("contact", "Full name")) +
+            '<div class="grid grid-cols-2 gap-4">' +
+            fld("Email", false, errors.email, "", input("email", "name@company.com", 'type="email"')) +
+            fld("Phone", false, errors.phone, e164 ? "Saved as " + F.formatPhone(e164) : "", input("phone", "0803 123 4567", 'inputmode="tel"')) + "</div>" +
+            '<div class="grid grid-cols-2 gap-4">' +
+            fld("Source", true, errors.source, "", ui.select({ options: G.SOURCES.filter(function (s) { return s.active; }).map(function (s) { return s.name; }), value: v.source, placeholder: "Select source", ariaLabel: "Source", invalid: !!errors.source, name: "source" })) +
+            fld("Owner", false, "", "", ui.select({ options: G.OWNERS, value: v.owner, ariaLabel: "Owner", name: "owner" })) + "</div>" +
+            fld("Sector", false, "", "", ui.select({ options: Object.keys(SECTORS), value: v.sector, placeholder: "Select sector", searchable: true, ariaLabel: "Sector", name: "sector" })) +
+            fld("Interested in", false, "", "Product, bundle or problem they mentioned", input("interest", "e.g. Online store and payments")) +
+            "</form>";
+        };
+        drawer = ui.drawer({
+          title: "New lead",
+          subtitle: "Company and one way to reach them is enough to start.",
+          body: form(),
+          footer: '<button type="button" data-cancel class="' + ui.btnClass("outline") + '">Cancel</button><button type="submit" form="new-lead-form" class="' + ui.btnClass() + '">Create lead</button>',
+          onClose: function () { drawer = null; CRM.setParams({ new: null }); },
+        });
+        var d = drawer;
+        var paint = function () { d.setBody(form()); };
+        var set = function (k, val) { v[k] = val; errors[k] = ""; paint(); };
+        d.footer.addEventListener("click", function (e) { if (e.target.closest("[data-cancel]")) d.close(); });
+        d.body.addEventListener("input", function (e) { if (e.target.name && e.target.name in v) set(e.target.name, e.target.value); });
+        d.body.addEventListener("crm:select", function (e) { if (e.detail.name) set(e.detail.name, e.detail.value); });
+        d.body.addEventListener("submit", function (e) {
+          e.preventDefault();
+          var err = {};
+          if (!v.company.trim()) err.company = "Company is required";
+          if (!v.contact.trim()) err.contact = "Contact person is required";
+          if (!v.email.trim() && !v.phone.trim()) err.email = "Add an email or a phone number";
+          if (v.email && !/^\S+@\S+\.\S+$/.test(v.email)) err.email = "Enter a valid email";
+          if (v.phone && !F.toE164(v.phone)) err.phone = "Use a Nigerian mobile number, e.g. 0803 123 4567";
+          if (!v.source) err.source = "Where did this lead come from?";
+          errors = err;
+          if (Object.keys(err).length) { paint(); return; }
+          var lead = G.addLead({
+            company: v.company.trim(), contact: v.contact.trim(), designation: "", email: v.email.trim(), phone: F.toE164(v.phone) || "",
+            sector: v.sector || "Others", state: "", source: v.source, owner: v.owner || null, stage: "new",
+            interest: v.interest.trim() || "Not stated yet", estMonthly: 0, nextFollowUp: null,
+          });
+          CRM.toast.success(lead.company + " added to leads");
+          d.close();
+          CRM.go("/crm/growth/leads/" + lead.id);
+        });
+      }
+
+      /* ---------------- Board ---------------- */
+      function dropStyle(target) {
+        return state.over === target ? "border-[var(--primary)] border-dashed bg-[var(--accent)]" : state.dragging && state.dragging.stage !== target ? "border-dashed" : "";
+      }
+      /** Drag feedback is applied to the existing nodes (re-rendering would cancel the browser drag). */
+      function paintDrag() {
+        CRM.$$("[data-drop]", root).forEach(function (el) { el.className = cn(el.getAttribute("data-base"), dropStyle(el.getAttribute("data-drop"))); });
+        CRM.$$("[data-card]", root).forEach(function (el) { el.classList.toggle("opacity-50", !!state.dragging && state.dragging.id === el.getAttribute("data-card")); });
+        CRM.$$("[data-drag-text]", root).forEach(function (el) { var t = el.getAttribute("data-drag-text").split("|"); el.textContent = state.dragging ? t[0] : t[1]; });
+      }
+      function board(leads) {
+        var stages = G.stagesStore.get();
+        var won = leads.filter(function (l) { return l.stage === "won"; }).length;
+        var lost = leads.filter(function (l) { return l.stage === "lost"; }).length;
+        var colBase = "bg-[var(--background)] rounded-xl border-[1.5px] border-[var(--border)] flex flex-col min-h-[320px] transition-colors";
+        var boxBase = "rounded-xl border-[1.5px] border-[var(--border)] p-4 transition-colors";
+        var h = '<div class="p-6 flex flex-col gap-3"><div class="flex items-center justify-between gap-4 text-[0.82rem] text-[var(--muted-foreground)]">' +
+          '<span class="flex items-center gap-1.5">' + CRM.icon("Hand", "w-4 h-4") + ' Drag a card to another stage, or use <b class="text-[var(--foreground)]">Prev</b> and <b class="text-[var(--foreground)]">Next</b> on the card.</span>' +
+          '<button type="button" data-manage class="font-semibold text-[var(--primary)] flex items-center gap-1">' + CRM.icon("Settings2", "w-4 h-4") + " Manage stages</button></div>" +
+          '<div class="overflow-x-auto pb-2"><div class="grid gap-3" style="grid-template-columns: repeat(' + stages.length + ', minmax(200px, 1fr)) 140px">';
+        stages.forEach(function (st, i) {
+          var items = leads.filter(function (l) { return l.stage === st.id; });
+          var value = items.reduce(function (t, l) { return t + l.estMonthly; }, 0);
+          h += '<section aria-label="' + esc(st.label) + '" data-drop="' + esc(st.id) + '" data-base="' + colBase + '" class="' + cn(colBase, dropStyle(st.id)) + '">' +
+            '<div class="px-4 py-3 border-b border-[var(--border)]"><div class="font-heading font-bold text-[0.9rem] flex items-center justify-between gap-2">' +
+            '<span class="flex items-center gap-2 min-w-0">' + ST.stageBadge(st.id) + '</span><span class="text-[0.75rem] text-[var(--muted-foreground)] font-semibold">' + items.length + "</span></div>" +
+            '<div class="text-[0.75rem] text-[var(--muted-foreground)] mt-1">' + esc(F.formatMoney(value)) + "/mo est.</div></div>" +
+            '<div class="p-3 flex flex-col gap-2 flex-1">' +
+            (items.length === 0 ? '<p data-drag-text="Drop here|No leads" class="m-0 py-6 text-center text-[0.78rem] text-[var(--muted-foreground)]">' + (state.dragging ? "Drop here" : "No leads") + "</p>" : "");
+          items.forEach(function (l) {
+            var prev = stages[i - 1], next = stages[i + 1];
+            h += '<article draggable="true" data-card="' + esc(l.id) + '" class="' + cn("bg-[var(--card)] rounded-lg border border-[var(--border)] p-3 cursor-grab active:cursor-grabbing hover:border-[var(--primary)] transition-colors", state.dragging && state.dragging.id === l.id && "opacity-50") + '">' +
+              '<div class="font-semibold text-[0.88rem]">' + esc(l.company) + "</div>" +
+              '<div class="text-[0.75rem] text-[var(--muted-foreground)] truncate">' + esc(l.interest) + "</div>" +
+              '<div class="mt-2 text-[0.75rem]"><span class="' + (l.owner ? "text-[var(--muted-foreground)]" : "text-[var(--warning)] font-semibold") + '">' + esc(l.owner || "Unassigned") + "</span></div>" +
+              '<div class="mt-2 pt-2 border-t border-[var(--border)] flex items-center justify-between text-[0.75rem]">' +
+              (prev ? '<button type="button" data-card-move="' + esc(l.id) + '" data-to="' + esc(prev.id) + '" class="font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)] flex items-center gap-0.5" aria-label="Move ' + esc(l.company) + " back to " + esc(prev.label) + '" title="Back to ' + esc(prev.label) + '">' + CRM.icon("ArrowLeft", "w-3 h-3") + " Prev</button>" : "<span></span>") +
+              (next ? '<button type="button" data-card-move="' + esc(l.id) + '" data-to="' + esc(next.id) + '" class="font-semibold text-[var(--primary)] flex items-center gap-0.5" aria-label="Move ' + esc(l.company) + " to " + esc(next.label) + '" title="Move to ' + esc(next.label) + '">Next ' + CRM.icon("ArrowRight", "w-3 h-3") + "</button>"
+                : '<button type="button" data-card-win="' + esc(l.id) + '" class="font-semibold text-[var(--success)] flex items-center gap-0.5" aria-label="Convert ' + esc(l.company) + ' to a customer">Convert ' + CRM.icon("ArrowRight", "w-3 h-3") + "</button>") +
+              "</div></article>";
+          });
+          h += "</div></section>";
+        });
+        h += '<div class="flex flex-col gap-3">' +
+          '<div data-drop="won" data-base="' + boxBase + '" class="' + cn(boxBase, dropStyle("won")) + '"><div class="text-[0.75rem] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Won</div>' +
+          '<div class="font-heading font-extrabold text-[1.4rem] text-[var(--success)]">' + won + "</div>" +
+          '<div data-drag-text="Drop to convert|Converted to customers" class="text-[0.72rem] text-[var(--muted-foreground)]">' + (state.dragging ? "Drop to convert" : "Converted to customers") + "</div></div>" +
+          '<div data-drop="lost" data-base="' + boxBase + '" class="' + cn(boxBase, dropStyle("lost")) + '"><div class="text-[0.75rem] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Lost</div>' +
+          '<div class="font-heading font-extrabold text-[1.4rem]">' + lost + "</div>" +
+          '<div data-drag-text="Drop, then give a reason|Can be reopened" class="text-[0.72rem] text-[var(--muted-foreground)]">' + (state.dragging ? "Drop, then give a reason" : "Can be reopened") + "</div></div>" +
+          "</div></div></div></div>";
+        return h;
+      }
+
+      /* ---------------- Table ---------------- */
+      function table(rows, page) {
+        var pageRows = rows.slice((page - 1) * state.pageSize, page * state.pageSize);
+        var h = '<div class="w-full overflow-x-auto"><div class="' + T.wrap + '"><table class="' + cn(T.table, "min-w-full border-none shadow-none rounded-none") + '">' +
+          '<thead class="' + T.thead + '"><tr class="' + cn(T.tr, "hover:bg-transparent") + '">' +
+          ["Lead", "Stage", "Interested in", "Owner and source", "Next follow-up"].map(function (x) { return ui.th(x, "whitespace-nowrap"); }).join("") + ui.actionsTh() + "</tr></thead>" +
+          '<tbody class="' + T.tbody + '">';
+        if (pageRows.length === 0) {
+          h += '<tr class="' + cn(T.tr, "hover:bg-transparent") + '">' + ui.td('<div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center mb-3 mx-auto">' + CRM.icon("Inbox", "w-5 h-5 text-[var(--primary)]") + '</div><p class="font-semibold m-0">No leads in this view</p>', "py-16 text-center", 'colspan="6"') + "</tr>";
+        }
+        pageRows.forEach(function (l) {
+          var due = l.nextFollowUp ? F.daysUntil(l.nextFollowUp) : null;
+          h += '<tr data-lead-row="' + esc(l.id) + '" class="' + cn(T.tr, "cursor-pointer group") + '">' +
+            ui.td('<a href="' + CRM.href("/crm/growth/leads/" + l.id) + '" class="font-semibold group-hover:text-[var(--primary)]">' + esc(l.company) + "</a>" +
+              '<div class="text-[0.8rem] text-[var(--muted-foreground)]">' + esc(l.contact + (l.designation ? " · " + l.designation : "")) + "</div>", "whitespace-nowrap") +
+            ui.td(ST.stageBadge(l.stage)) +
+            ui.td('<div class="max-w-[210px] truncate" title="' + esc(l.interest) + '">' + esc(l.interest) + "</div>" +
+              '<div class="text-[0.8rem] text-[var(--muted-foreground)]">' + esc(l.estMonthly ? F.formatMoney(l.estMonthly) + "/mo est." : "Value unknown") + "</div>", "whitespace-nowrap") +
+            ui.td("<div>" + (l.owner ? esc(l.owner) : '<span class="text-[var(--warning)] font-semibold">Unassigned</span>') + "</div>" +
+              '<div class="text-[0.8rem] text-[var(--muted-foreground)]">via ' + esc(l.source) + "</div>", "whitespace-nowrap text-[0.88rem]") +
+            ui.td(l.nextFollowUp
+              ? '<div class="' + cn("font-medium", due < 0 && "text-[var(--destructive)]") + '">' + esc(F.formatDate(l.nextFollowUp)) + '</div><div class="text-[0.8rem] text-[var(--muted-foreground)]">' + esc(F.formatRelative(l.nextFollowUp)) + "</div>"
+              : '<span class="text-[0.85rem] text-[var(--muted-foreground)]">' + (G.isOpenStage(l.stage) ? "Not set" : "—") + "</span>", "whitespace-nowrap") +
+            ui.actionsTd(ui.rowActionsTrigger('data-lead-actions="' + esc(l.id) + '"', "Actions for " + l.company)) + "</tr>";
+        });
+        h += "</tbody></table></div></div>";
+        h += ui.pagination({ page: page, pageSize: state.pageSize, total: rows.length });
+        return h;
+      }
+
+      function filterSelect(label, key, value, options) {
+        return '<div class="flex flex-col gap-1.5"><span class="text-[0.85rem] font-bold">' + esc(label) + "</span>" +
+          ui.select({ ariaLabel: label, value: value, options: options, cls: "w-[200px] h-[2.8rem]", searchable: options.length > 6, attrs: 'data-filter="' + key + '"' }) + "</div>";
+      }
+
+      function render() {
+        if (state.dragging) return;
+        var p = params();
+        var f = filtered();
+        var pipelineValue = f.base.filter(function (l) { return G.isOpenStage(l.stage); }).reduce(function (t, l) { return t + l.estMonthly; }, 0);
+
+        var out = ui.pageHeader("Leads", "Every potential customer, from first contact to won. Website sign-ups land here unassigned.",
+          ui.button(CRM.icon("Settings2", "w-4 h-4 mr-2") + " Manage stages", { variant: "outline", attrs: "data-manage" }) +
+          ui.button(CRM.icon("Plus", "w-4 h-4 mr-2") + " New lead", { attrs: "data-new-lead" }));
+
+        out += '<div class="flex items-center justify-between gap-4 mb-6">' +
+          '<div role="tablist" aria-label="Lead views" class="flex items-center bg-[var(--muted)] p-1.5 rounded-lg gap-1 overflow-x-auto">' +
+          G.LEAD_VIEWS.map(function (v) {
+            var active = p.view === v.id;
+            var urgent = (v.id === "unassigned" || v.id === "followup") && f.counts[v.id] > 0;
+            return '<button type="button" role="tab" data-view="' + v.id + '" aria-selected="' + active + '" class="' + cn("px-4 py-2 rounded-md font-heading font-semibold text-[0.85rem] transition-all whitespace-nowrap flex items-center gap-2", active ? "bg-[var(--card)] text-[var(--foreground)] shadow-sm" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]") + '">' +
+              esc(v.label) + '<span class="' + cn("min-w-6 px-1.5 py-0.5 rounded-full text-[0.72rem] font-bold", urgent ? "bg-[rgba(245,158,11,.15)] text-[var(--warning)]" : active ? "bg-[var(--accent)] text-[var(--accent-foreground)]" : "bg-[var(--card)]/60") + '">' + f.counts[v.id] + "</span></button>";
+          }).join("") + "</div>" +
+          '<div class="flex items-center gap-1 bg-[var(--muted)] p-1.5 rounded-lg" role="tablist" aria-label="Layout">' +
+          [["table", "LayoutList", "Table"], ["board", "Columns3", "Board"]].map(function (x) {
+            return '<button type="button" role="tab" data-layout="' + x[0] + '" aria-selected="' + (p.layout === x[0]) + '" class="' + cn("px-3 py-2 rounded-md text-[0.85rem] font-semibold flex items-center gap-1.5", p.layout === x[0] ? "bg-[var(--card)] shadow-sm text-[var(--foreground)]" : "text-[var(--muted-foreground)]") + '">' +
+              CRM.icon(x[1], "w-4 h-4") + " " + x[2] + "</button>";
+          }).join("") + "</div></div>";
+
+        out += '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm flex flex-col">' +
+          '<div class="p-6 flex items-end justify-between gap-4 flex-wrap border-b border-[var(--border)]"><div class="flex items-end gap-4 flex-wrap">' +
+          '<div class="flex flex-col gap-1.5"><label for="lead-search" class="text-[0.85rem] font-bold">Global Search</label><div class="relative w-[280px]">' +
+          CRM.icon("Search", "absolute left-3 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-[var(--muted-foreground)]") +
+          '<input id="lead-search" type="search" value="' + esc(state.query) + '" placeholder="Company, contact, email or phone" class="w-full h-[2.8rem] pl-10 pr-4 rounded-[8px] border-[1.5px] border-[var(--input)] bg-[var(--card)] text-[0.95rem] focus:outline-none focus:border-[var(--ring)]" /></div></div>' +
+          filterSelect("Source", "source", p.source, [ANY].concat(G.SOURCES.map(function (s) { return s.name; }))) +
+          filterSelect("Owner", "owner", p.owner, [ANY, "Unassigned"].concat(G.OWNERS)) +
+          (state.query || p.source !== ANY || p.owner !== ANY ? '<button type="button" data-clear class="h-[2.8rem] px-2 text-[0.85rem] font-semibold text-[var(--primary)] flex items-center gap-1">' + CRM.icon("X", "w-4 h-4") + " Clear filters</button>" : "") +
+          "</div>" +
+          '<div class="text-right"><div class="text-[0.75rem] font-bold text-[var(--muted-foreground)] uppercase tracking-wider">Open pipeline</div>' +
+          '<div class="font-heading font-extrabold text-[1.3rem]">' + esc(F.formatMoney(pipelineValue)) + '<span class="text-[0.8rem] font-medium text-[var(--muted-foreground)]">/month est.</span></div></div></div>' +
+          (p.layout === "table" ? table(f.rows, p.page) : board(f.base)) +
+          "</div>";
+
+        CRM.render(root, out);
+      }
+
+      /* ---------------- Events ---------------- */
+      root.addEventListener("input", function (e) {
+        if (e.target.id === "lead-search") { state.query = e.target.value; render(); syncQuery(); }
+      });
+      root.addEventListener("crm:select", function (e) {
+        var k = e.target.getAttribute("data-filter");
+        if (k) { setParams((function () { var o = {}; o[k] = e.detail.value; return o; })()); return; }
+        if (e.target.hasAttribute("data-page-size")) { state.pageSize = Number(e.detail.value); setParams({ page: null }); }
+      });
+      root.addEventListener("click", function (e) {
+        var t;
+        if (e.target.closest("[data-manage]")) { manage(); return; }
+        if (e.target.closest("[data-new-lead]")) { CRM.setParams({ new: 1 }); openNewLead(); return; }
+        if ((t = e.target.closest("[data-view]"))) { setParams({ view: t.getAttribute("data-view") }); return; }
+        if ((t = e.target.closest("[data-layout]"))) { setParams({ layout: t.getAttribute("data-layout") }); return; }
+        if (e.target.closest("[data-clear]")) { state.query = ""; clearTimeout(qTimer); setParams({ q: null, source: null, owner: null }); return; }
+        if ((t = e.target.closest("[data-page-go]"))) { if (!t.disabled) setParams({ page: t.getAttribute("data-page-go") }); return; }
+        if ((t = e.target.closest("[data-lead-actions]"))) { ui.rowActions(t, actionsFor(findLead(t.getAttribute("data-lead-actions")))); return; }
+        if ((t = e.target.closest("[data-card-move]"))) {
+          var l = findLead(t.getAttribute("data-card-move"));
+          move(l, G.stagesStore.get().find(function (s) { return s.id === t.getAttribute("data-to"); }));
+          return;
+        }
+        if ((t = e.target.closest("[data-card-win]"))) { win(findLead(t.getAttribute("data-card-win"))); return; }
+        if ((t = e.target.closest("[data-card]"))) { open(findLead(t.getAttribute("data-card"))); return; }
+        if ((t = e.target.closest("[data-lead-row]"))) {
+          if (e.crmStop || e.target.closest("a")) return;
+          open(findLead(t.getAttribute("data-lead-row")));
+        }
+      });
+
+      // Board drag and drop. The dragged lead is read from the drag data on drop.
+      root.addEventListener("dragstart", function (e) {
+        var card = e.target.closest && e.target.closest("[data-card]");
+        if (!card) return;
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", card.getAttribute("data-card"));
+        var lead = findLead(card.getAttribute("data-card"));
+        setTimeout(function () { state.dragging = lead; paintDrag(); });
+      });
+      root.addEventListener("dragend", function () {
+        if (!state.dragging && !state.over) return;
+        state.dragging = null; state.over = null; paintDrag(); render();
+      });
+      root.addEventListener("dragover", function (e) {
+        var zone = e.target.closest && e.target.closest("[data-drop]");
+        if (!zone) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        var target = zone.getAttribute("data-drop");
+        if (state.over !== target) { state.over = target; paintDrag(); }
+      });
+      root.addEventListener("dragleave", function (e) {
+        var zone = e.target.closest && e.target.closest("[data-drop]");
+        if (!zone || zone.contains(e.relatedTarget)) return;
+        var target = zone.getAttribute("data-drop");
+        if (state.over === target) { state.over = null; paintDrag(); }
+      });
+      root.addEventListener("drop", function (e) {
+        var zone = e.target.closest && e.target.closest("[data-drop]");
+        if (!zone) return;
+        e.preventDefault();
+        var target = zone.getAttribute("data-drop");
+        var id = e.dataTransfer.getData("text/plain") || (state.dragging && state.dragging.id);
+        var lead = filtered().base.find(function (l) { return l.id === id; });
+        state.over = null; state.dragging = null;
+        paintDrag();
+        if (lead && lead.stage !== target) {
+          if (target === "won") win(lead);
+          else if (target === "lost") askLose(lead);
+          else move(lead, G.stagesStore.get().find(function (s) { return s.id === target; }));
+        }
+        render();
+      });
+
+      CRM.watch([G.leadsStore, G.stagesStore], render);
+      if (CRM.query().get("new") === "1") openNewLead();
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Counties · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/cicod-app-tokens.css" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/settings-shared.js"></script>
+</head>
+<!-- Legacy flow restored: /crm/county, its own flat Settings > Business Setup page - "a separate page,
+     far from the state each county belongs to" (gap analysis). A flat list of every county/LGA/district
+     across every state and country (Country + State columns), matching legacy; State owns no inline
+     drill-down of its counties any more. Optional ?country=<code>&region=<id> (from States' "Manage
+     counties" action) filters the list. -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/settings/counties">
+  <div id="page" class="max-w-[1200px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var ui = CRM.ui, cn = CRM.cn, T = ui.T, esc = CRM.esc;
+      var S = CRM.settingsShared;
+      var ST = CRM.lib("mock/settings");
+      var toast = CRM.toast;
+
+      var state = { query: "", countryFilter: CRM.query().get("country") || "", regionFilter: CRM.query().get("region") || "", add: { code: "", regionId: "", name: { v: "", err: "" } } };
+
+      function flatAreas() {
+        var out = [];
+        ST.countriesStore.get().forEach(function (c) { c.regions.forEach(function (r) { r.areas.forEach(function (a) { out.push({ country: c, region: r, area: a }); }); }); });
+        return out;
+      }
+      function areaNameError(code, regionId, v) {
+        var c = ST.countriesStore.get().filter(function (x) { return x.code === code; })[0];
+        var r = c && c.regions.filter(function (x) { return x.id === regionId; })[0];
+        if (!v) return "Enter a name";
+        if (!r) return "Choose a country and state first";
+        return r.areas.some(function (a) { return ST.sameName(a, v); }) ? r.name + " already has this " + c.areaLabel.toLowerCase() : "";
+      }
+
+      var rowActions = {};
+      function render() {
+        var countries = ST.countriesStore.get();
+        var filterCountry = countries.filter(function (c) { return c.code === state.countryFilter; })[0];
+        var filterRegion = filterCountry && filterCountry.regions.filter(function (r) { return r.id === state.regionFilter; })[0];
+        var q = state.query.trim().toLowerCase();
+        var list = flatAreas().filter(function (x) {
+          if (filterCountry && x.country.code !== filterCountry.code) return false;
+          if (filterRegion && x.region.id !== filterRegion.id) return false;
+          return !q || x.area.toLowerCase().indexOf(q) >= 0 || x.region.name.toLowerCase().indexOf(q) >= 0 || x.country.name.toLowerCase().indexOf(q) >= 0;
+        }).sort(function (a, b) { return a.country.name.localeCompare(b.country.name) || a.region.name.localeCompare(b.region.name) || a.area.localeCompare(b.area); });
+        rowActions = {};
+
+        var rows = list.length === 0
+          ? '<tr class="' + cn(T.tr, "hover:bg-transparent") + '"><td colspan="4" class="' + cn(T.td, "py-16 text-center text-[0.88rem] text-[var(--muted-foreground)]") + '">No counties found.</td></tr>'
+          : list.map(function (x, i) {
+              var c = x.country, r = x.region, a = x.area;
+              var key = c.code + ":" + r.id + ":" + i;
+              rowActions[key] = [
+                { label: "Remove", icon: "Trash2", danger: true, onSelect: function () {
+                  ui.confirm({ tone: "danger", title: "Remove " + a + "?", description: "It disappears from the " + c.areaLabel.toLowerCase() + " picker for " + r.name + ", " + c.name + ".", confirmLabel: "Remove" })
+                    .then(function (ok) { if (ok) { ST.removeArea(c.code, r.id, a); toast.success(a + " removed"); } });
+                } },
+              ];
+              return '<tr class="' + T.tr + '">' +
+                ui.td('<a href="' + CRM.href("/crm/settings/counties?country=" + c.code) + '" class="text-[var(--primary)] hover:underline">' + esc(c.name) + "</a>") +
+                ui.td('<a href="' + CRM.href("/crm/settings/counties?country=" + c.code + "&region=" + r.id) + '" class="text-[var(--primary)] hover:underline">' + esc(r.name) + "</a>" + '<span class="block text-[0.76rem] text-[var(--muted-foreground)]">' + esc(c.regionLabel) + "</span>") +
+                ui.td('<span class="font-semibold">' + esc(a) + "</span>" + '<span class="block text-[0.76rem] text-[var(--muted-foreground)]">' + esc(c.areaLabel) + "</span>") +
+                ui.actionsTd(ui.rowActionsTrigger('data-ra="' + esc(key) + '"', "Actions for " + a)) + "</tr>";
+            }).join("");
+
+        var filterLabel = filterRegion ? filterRegion.name + ", " + filterCountry.name : filterCountry ? filterCountry.name : "";
+        var addCountry = countries.filter(function (c) { return c.code === state.add.code; })[0];
+        var regionOptions = addCountry ? addCountry.regions : [];
+        var addRegionSelected = regionOptions.filter(function (r) { return r.id === state.add.regionId; })[0];
+
+        var out = ui.pageHeader("Counties", esc("Every county/LGA/district across every state and country, in one flat list.")) +
+          (filterLabel ? ui.alert({ tone: "info", cls: "mb-5", title: "Filtered to " + esc(filterLabel),
+            actions: '<a href="' + CRM.href("/crm/settings/counties") + '">' + ui.button("Clear filter", { size: "sm", variant: "outline" }) + "</a>" }) : "") +
+          '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm flex flex-col">' +
+          '<div class="p-4 border-b border-[var(--border)]">' + S.searchBox({ id: "cy-search", label: "Find a county, state or country", value: state.query, placeholder: "e.g. Ikeja", width: "w-[340px]" }) + "</div>" +
+          '<div class="w-full overflow-x-auto"><div class="' + T.wrap + '"><table class="' + cn(T.table, "min-w-full border-none shadow-none rounded-none") + '">' +
+          '<thead class="' + T.thead + '"><tr class="' + cn(T.tr, "hover:bg-transparent") + '">' + ui.th("Country") + ui.th("State") + ui.th("County") + ui.actionsTh() + "</tr></thead>" +
+          '<tbody class="' + T.tbody + '">' + rows + "</tbody></table></div></div>" +
+          '<div class="p-4 border-t border-[var(--border)] bg-[var(--background)] rounded-b-xl max-w-2xl flex flex-col gap-2">' +
+          '<span class="text-[0.82rem] font-bold">Add a county</span>' +
+          '<div class="grid grid-cols-[1fr_1fr_1fr_auto] gap-2 items-start">' +
+          ui.select({ ariaLabel: "Country", placeholder: "Country", value: addCountry ? addCountry.name : "", options: countries.map(function (c) { return c.name; }), attrs: "data-add-country" }) +
+          ui.select({ ariaLabel: "State", placeholder: "State", value: addRegionSelected ? addRegionSelected.name : "", options: regionOptions.map(function (r) { return r.name; }), attrs: "data-add-region" }) +
+          '<input aria-label="New county" id="cy-add" value="' + esc(state.add.name.v) + '" placeholder="County name"' + (!state.add.regionId ? " disabled" : "") + ' class="h-10 px-3 rounded-md border-[1.5px] border-[var(--input)] bg-[var(--background)] text-[0.9rem] focus:outline-none focus:border-[var(--ring)] disabled:opacity-60" />' +
+          ui.button(" Add", { variant: "outline", icon: "Plus", iconCls: "w-4 h-4 mr-1", disabled: !state.add.regionId || !state.add.name.v.trim(), attrs: "data-add-btn" }) + "</div>" +
+          (state.add.name.err ? '<span class="text-[0.78rem] text-[var(--destructive)]">' + esc(state.add.name.err) + "</span>" : "") +
+          "</div></div>";
+        CRM.render(root, out);
+      }
+
+      function submitAdd() {
+        var e = areaNameError(state.add.code, state.add.regionId, state.add.name.v.trim());
+        if (e) { state.add.name.err = e; render(); return; }
+        var v = state.add.name.v.trim();
+        state.add.name = { v: "", err: "" };
+        ST.addArea(state.add.code, state.add.regionId, v);
+        toast.success(v + " added");
+        render();
+      }
+
+      root.addEventListener("input", function (e) {
+        if (e.target.id === "cy-search") { state.query = e.target.value; render(); }
+        else if (e.target.id === "cy-add") { state.add.name.v = e.target.value; state.add.name.err = ""; render(); }
+      });
+      root.addEventListener("keydown", function (e) {
+        if (e.target.id === "cy-add" && e.key === "Enter") { e.preventDefault(); submitAdd(); }
+      });
+      root.addEventListener("crm:select", function (e) {
+        if (e.target.closest("[data-add-country]")) {
+          var c = ST.countriesStore.get().filter(function (x) { return x.name === e.detail.value; })[0];
+          state.add.code = c ? c.code : "";
+          state.add.regionId = "";
+          render();
+          return;
+        }
+        if (e.target.closest("[data-add-region]")) {
+          var c2 = ST.countriesStore.get().filter(function (x) { return x.code === state.add.code; })[0];
+          var r = c2 && c2.regions.filter(function (x) { return x.name === e.detail.value; })[0];
+          state.add.regionId = r ? r.id : "";
+          render();
+          return;
+        }
+      });
+      root.addEventListener("click", function (e) {
+        var t;
+        if (e.target.closest("[data-add-btn]")) { submitAdd(); return; }
+        if ((t = e.target.closest("[data-ra]"))) { ui.rowActions(t, rowActions[t.getAttribute("data-ra")] || []); return; }
+        if (e.target.closest("[data-stop]")) return;
+      });
+
+      CRM.watch([ST.countriesStore], render);
+    });
+  </script>
+</body>
+</html>

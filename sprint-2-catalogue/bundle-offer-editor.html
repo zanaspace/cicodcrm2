@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bundle Offer · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/editor.js"></script>
+  <script src="../assets/js/shared/product-management-data.js"></script>
+</head>
+<!-- Restored legacy flow: src/app/crm/product-management/offers/bundles/components/BundleOfferModal.tsx, now a separate full-page
+     5-step editor (route "/crm/product-management/offers/bundles/[id]"; id may be "new"), matching legacy's 5 named sections:
+     Bundle Information, Product Offer Selection, Add Bundle Group, Subscription Options (license min/max, storage), Others.
+     Product Offer Selection has no "one per product" limit, unlike the catalogue Bundle editor it borrows its Stepper/Card/Field kit from. -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/product-management/offers/bundles/[id]">
+  <div id="page"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, ui = CRM.ui, cn = CRM.cn, raw = CRM.raw, E = CRM.editor, PM = CRM.pm;
+      var inputClass = E.inputClass;
+
+      var STEPS = ["Bundle Information", "Product Offer Selection", "Bundle Group & Subscription Options"];
+
+      function blank() {
+        return {
+          bundleCode: "", bundleName: "", bundleGroup: "", tenantType: "MERCHANT",
+          productOfferSelections: [], subscriptionType: "PER_USER", pricingOptions: [],
+          userLicenseMin: 1, userLicenseMax: 10, storageGb: 50, hasTrial: false,
+          trialDurationDays: 14, downgradeToOfferId: "",
+        };
+      }
+
+      var id, isNew, s;
+
+      function findOriginal() { return isNew ? undefined : PM.bundleOfferById(id); }
+      function mount() {
+        var urlParams = new URLSearchParams(window.location.search);
+        id = CRM.routeParams.id || urlParams.get("id") || "";
+        isNew = id === "new" || !id;
+        var original = findOriginal();
+        var initialData = original ? JSON.parse(JSON.stringify(original)) : blank();
+        if (isNew && urlParams.get("group")) {
+          initialData.bundleGroup = urlParams.get("group");
+        }
+        s = { b: initialData, step: 0, maxReached: isNew ? 0 : STEPS.length - 1, errors: {}, autoFocus: isNew };
+      }
+      function set(k, v) {
+        s.b = Object.assign({}, s.b); s.b[k] = v;
+        s.errors = Object.assign({}, s.errors); s.errors[k] = "";
+        render();
+      }
+
+      function validateStep0() {
+        var b = s.b, e = {};
+        if (!b.tenantType) e.tenantType = "Tenant Type is required";
+        if (!b.bundleCode.trim()) e.bundleCode = "Bundle Offer Code is required";
+        else {
+          var others = PM.useBundleOffers().filter(function (x) { return x.id !== id; });
+          if (others.some(function (x) { return x.bundleCode.toLowerCase() === b.bundleCode.trim().toLowerCase(); })) e.bundleCode = "This bundle code already exists";
+        }
+        if (!b.bundleName.trim()) e.bundleName = "Bundle Offer Name is required";
+        s.errors = e;
+        return Object.keys(e).length === 0;
+      }
+      function validateAll() {
+        var ok0 = validateStep0();
+        var e = s.errors, b = s.b;
+        if (!b.bundleGroup) e.bundleGroup = "Bundle Group is required";
+        if (!b.subscriptionType) e.subscriptionType = "Subscription Type is required";
+        if (b.userLicenseMin > b.userLicenseMax) e.userLicenseMax = "Must be at least the minimum";
+        s.errors = e;
+        render();
+        return ok0 && Object.keys(e).length === 0;
+      }
+
+      function setStep(i) { s.step = i; render(); }
+      function go(i) {
+        if (i > s.step && s.step === 0 && !validateStep0()) { render(); return; }
+        s.maxReached = Math.max(s.maxReached, i);
+        setStep(i);
+      }
+
+      function save() {
+        if (!validateAll()) {
+          if (!validateStep0()) setStep(0);
+          else setStep(2);
+          CRM.toast.error("Please fix the highlighted fields");
+          return;
+        }
+        var b = s.b;
+        var clean = {
+          bundleCode: b.bundleCode.trim(), bundleName: b.bundleName.trim(), bundleGroup: b.bundleGroup, tenantType: b.tenantType,
+          productOfferSelections: b.productOfferSelections.filter(function (x) { return x.product && x.offerId; }),
+          subscriptionType: b.subscriptionType, pricingOptions: b.pricingOptions,
+          userLicenseMin: Number(b.userLicenseMin) || 1, userLicenseMax: Number(b.userLicenseMax) || 1, storageGb: Number(b.storageGb) || 0, hasTrial: b.hasTrial,
+          trialDurationDays: b.hasTrial ? (Number(b.trialDurationDays) || 0) : 0,
+          downgradeToOfferId: b.hasTrial ? b.downgradeToOfferId : "",
+        };
+        if (isNew) {
+          var row = Object.assign({ id: "bo-" + Date.now() }, clean, { createdBy: CRM.fmt.CURRENT_USER, createdTime: PM.formatNow(), updatedBy: "", updatedTime: "", status: "Active", webVisibility: true });
+          PM.bundleOffersStore.set(function (prev) { return [row].concat(prev); });
+          CRM.toast.success("Bundle offer created successfully!");
+          CRM.setParams({ id: row.id });
+          mount();
+          render();
+        } else {
+          PM.updateBundleOffer(id, clean);
+          CRM.toast.success("Bundle offer updated successfully!");
+          mount();
+          render();
+        }
+      }
+
+      function notFound() {
+        return html`<div class="flex flex-col items-center justify-center text-center gap-3 py-24 border border-dashed border-[var(--border)] rounded-xl bg-[var(--card)]">
+          <div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center">${raw(CRM.icon("SearchX", "w-5 h-5 text-[var(--primary)]"))}</div>
+          <p class="font-heading font-bold text-[1.1rem] m-0">No bundle offer with id "${id}"</p>
+          <a href="${CRM.href("/crm/product-management/offers/bundles")}">${raw(ui.button("Back to Bundle Offers", { variant: "outline" }))}</a>
+        </div>`;
+      }
+
+      function offerLabel(o) { return o ? o.offerName + " (" + o.offerCode + ")" : ""; }
+
+      // Any plan in the same bundle group can be a fall-back target when a trial elapses —
+      // this is not restricted to "degrade to the free plan"; a higher-tier plan's trial can
+      // just as easily fall back to the next tier down.
+      function downgradeCandidates(b) {
+        return PM.useBundleOffers().filter(function (o) { return o.bundleGroup === b.bundleGroup && o.id !== id; });
+      }
+      function downgradeLabel(o) { return o ? o.bundleName + " (" + o.bundleCode + ")" : "No automatic downgrade"; }
+
+      function stepBody() {
+        var b = s.b, e = s.errors, step = s.step;
+        if (step === 0) {
+          return E.card("Bundle Information", "Tag", "", html`<div class="grid grid-cols-2 gap-5">
+            ${raw(E.field({ label: "Tenant Type", required: true, error: e.tenantType }, ui.select({ options: PM.TENANT_TYPES, value: b.tenantType, attrs: "data-tenant-type" })))}
+            ${raw(E.field({ label: "Bundle Offer Code", required: true, error: e.bundleCode }, '<input id="bundle-code" class="' + cn(inputClass, "font-mono") + '" value="' + CRM.esc(b.bundleCode) + '" placeholder="Enter bundle offer code"' + (isNew ? "" : " disabled") + " />"))}
+            ${raw(E.field({ label: "Bundle Offer Name", required: true, error: e.bundleName, cls: "col-span-2" }, '<input id="bundle-name" class="' + inputClass + '" value="' + CRM.esc(b.bundleName) + '" placeholder="Enter bundle offer name" />'))}
+          </div>`.s);
+        }
+        if (step === 1) {
+          var products = PM.useProducts();
+          return E.card("Product Offer Selection", "Layers", '<span class="text-[0.8rem] text-[var(--muted-foreground)]">No limit per product</span>', html`<div class="flex flex-col gap-3">
+            ${b.productOfferSelections.length === 0 ? '<p class="text-[0.85rem] text-[var(--muted-foreground)] m-0">No product offer added yet.</p>' : ""}
+            ${b.productOfferSelections.map(function (sel, i) {
+              var offers = sel.product ? PM.singleOffersForProduct(sel.product) : [];
+              var selectedOffer = offers.filter(function (o2) { return o2.id === sel.offerId; })[0];
+              return html`<div class="flex items-center gap-3">
+                <div class="flex-1">${raw(ui.select({ options: ["Select Product"].concat(products.map(function (p) { return p.name; })), value: sel.product || "Select Product", attrs: 'data-sel-product="' + i + '"' }))}</div>
+                <div class="flex-1">${raw(ui.select({ options: ["Select Product Offer"].concat(offers.map(offerLabel)), value: selectedOffer ? offerLabel(selectedOffer) : "Select Product Offer", attrs: 'data-sel-offer="' + i + '"' }))}</div>
+                <button type="button" data-sel-remove="${i}" class="w-9 h-9 shrink-0 rounded-md flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--destructive)] hover:bg-[rgba(239,68,68,.1)] transition-colors">${raw(CRM.icon("Trash2", "w-4 h-4"))}</button>
+              </div>`;
+            })}
+            <button type="button" data-sel-add class="self-start inline-flex items-center gap-2 text-[0.85rem] font-semibold text-[var(--primary)] hover:text-[var(--accent-foreground)] mt-2">${raw(CRM.icon("Plus", "w-4 h-4"))} Add</button>
+          </div>`.s);
+        }
+        return html`<div class="flex flex-col gap-6">
+          ${raw(E.card("Add Bundle Group", "Boxes", "", html`<div class="max-w-sm">
+            ${raw(E.field({ label: "Bundle Group", required: true, error: e.bundleGroup }, ui.select({ options: ["Select Bundle Group"].concat(PM.useBundleGroups().map(function (g) { return g.name; })), value: b.bundleGroup || "Select Bundle Group", attrs: "data-bundle-group" })))}
+          </div>`.s))}
+
+          ${raw(E.card("Subscription Options & Limits", "Banknote", "", html`<div class="flex flex-col gap-5">
+            ${raw(E.field({ label: "Subscription Type", required: true, error: e.subscriptionType, cls: "max-w-sm" },
+              ui.select({ options: PM.SUBSCRIPTION_TYPES.map(function (t) { return PM.SUBSCRIPTION_TYPE_LABEL[t]; }), value: PM.SUBSCRIPTION_TYPE_LABEL[b.subscriptionType], attrs: "data-subscription-type" })))}
+            ${raw(E.pricingMatrix(b.pricingOptions, PM.subscriptionTypeToBillingModel(b.subscriptionType)))}
+            <div class="grid grid-cols-3 gap-5 mt-2">
+              ${raw(E.field({ label: "User License Min" }, '<input id="lic-min" type="number" min="1" class="' + inputClass + '" value="' + CRM.esc(b.userLicenseMin) + '" />'))}
+              ${raw(E.field({ label: "User License Max", error: e.userLicenseMax }, '<input id="lic-max" type="number" min="1" class="' + inputClass + '" value="' + CRM.esc(b.userLicenseMax) + '" />'))}
+              ${raw(E.field({ label: "Storage (in GB)" }, '<input id="storage-gb" type="number" min="0" class="' + inputClass + '" value="' + CRM.esc(b.storageGb) + '" />'))}
+            </div>
+            <div class="mt-2 pt-4 border-t border-[var(--border)]">
+              ${raw(E.switchRow("trial", "Available for trial", "Is this bundle available for trial?", b.hasTrial))}
+            </div>
+            ${b.hasTrial ? html`<div class="grid grid-cols-2 gap-5 pl-1">
+              ${raw(E.field({ label: "Trial Duration (days)" }, '<input id="trial-days" type="number" min="1" class="' + inputClass + '" value="' + CRM.esc(b.trialDurationDays) + '" placeholder="e.g. 14" />'))}
+              ${raw(E.field({ label: "When Trial Expires, Downgrade To" }, ui.select({ options: [downgradeLabel(null)].concat(downgradeCandidates(b).map(downgradeLabel)), value: downgradeLabel(downgradeCandidates(b).filter(function (o) { return o.id === b.downgradeToOfferId; })[0]), attrs: "data-downgrade-offer" })))}
+            </div>
+            <p class="text-[0.8rem] text-[var(--muted-foreground)] pl-1 m-0">
+              Applies to any plan with trial enabled — not only the free plan. When the trial period above elapses without the subscriber upgrading, they are automatically moved to the plan selected here. Leave this as "No automatic downgrade" to only notify the subscriber instead.
+            </p>` : ""}
+          </div>`.s))}
+        </div>`.s;
+      }
+
+      function render() {
+        if (!isNew && !findOriginal()) { CRM.render(root, notFound()); return; }
+        var b = s.b, original = findOriginal();
+
+        var out = html`<div class="max-w-[1400px] w-full mx-auto flex flex-col gap-6">
+          <div class="flex items-start justify-between gap-6">
+            <div class="min-w-0">
+              <a href="${CRM.href("/crm/product-management/offers/bundles")}" class="inline-flex items-center gap-1.5 text-[0.85rem] font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)] mb-2">
+                ${raw(CRM.icon("ArrowLeft", "w-4 h-4"))} Bundle Offers
+              </a>
+              <h1 class="text-2xl font-heading font-extrabold m-0 flex items-center gap-3">
+                ${isNew ? "New bundle offer" : original.bundleName}
+                ${!isNew ? raw(ui.statusBadge(original.status)) : ""}
+              </h1>
+              ${!isNew ? html`<p class="text-[0.85rem] text-[var(--muted-foreground)] mt-1.5 mb-0">Code <span class="font-mono">${original.bundleCode}</span> · Web visibility ${original.webVisibility ? "ON" : "OFF"}</p>` : ""}
+            </div>
+            <div class="flex items-center gap-3 shrink-0 pt-7">
+              ${raw(ui.button(isNew ? "Save" : "Save Changes", { icon: "Save", attrs: 'data-act="save"' }))}
+            </div>
+          </div>
+
+          ${raw(E.stepper(STEPS, s.step, s.maxReached))}
+
+          <div class="flex flex-col gap-6">
+            ${raw(stepBody())}
+            <div class="flex justify-between">
+              ${raw(ui.button("Back", { variant: "outline", disabled: s.step === 0, attrs: "data-back" }))}
+              ${s.step < STEPS.length - 1 ? raw(ui.button("Continue", { variant: "secondary", attrs: "data-continue" })) : ""}
+            </div>
+          </div>
+        </div>`;
+
+        CRM.render(root, out);
+        if (s.autoFocus && s.step === 0) { s.autoFocus = false; var n = CRM.$("#bundle-code", root); if (n) n.focus(); }
+      }
+
+      root.addEventListener("input", function (e) {
+        var t = e.target;
+        if (t.id === "bundle-code") set("bundleCode", t.value);
+        else if (t.id === "bundle-name") set("bundleName", t.value);
+        else if (t.id === "lic-min") set("userLicenseMin", Number(t.value));
+        else if (t.id === "lic-max") set("userLicenseMax", Number(t.value));
+        else if (t.id === "storage-gb") set("storageGb", Number(t.value));
+        else if (t.id === "trial-days") set("trialDurationDays", Number(t.value));
+      });
+      root.addEventListener("crm:select", function (e) {
+        var t;
+        if (e.target.closest("[data-tenant-type]")) { set("tenantType", e.detail.value); return; }
+        if (e.target.closest("[data-bundle-group]")) { set("bundleGroup", e.detail.value === "Select Bundle Group" ? "" : e.detail.value); return; }
+        if (e.target.closest("[data-subscription-type]")) {
+          var key = Object.keys(PM.SUBSCRIPTION_TYPE_LABEL).filter(function (k) { return PM.SUBSCRIPTION_TYPE_LABEL[k] === e.detail.value; })[0];
+          set("subscriptionType", key || "PER_USER");
+          return;
+        }
+        if ((t = e.target.closest("[data-sel-product]"))) {
+          var i = +t.getAttribute("data-sel-product");
+          var next = s.b.productOfferSelections.slice();
+          next[i] = { product: e.detail.value === "Select Product" ? "" : e.detail.value, offerId: "" };
+          set("productOfferSelections", next);
+          return;
+        }
+        if (e.target.closest("[data-downgrade-offer]")) {
+          var picked2 = downgradeCandidates(s.b).filter(function (o) { return downgradeLabel(o) === e.detail.value; })[0];
+          set("downgradeToOfferId", picked2 ? picked2.id : "");
+          return;
+        }
+        if ((t = e.target.closest("[data-sel-offer]"))) {
+          var j = +t.getAttribute("data-sel-offer");
+          var sel = s.b.productOfferSelections[j];
+          var offers = sel && sel.product ? PM.singleOffersForProduct(sel.product) : [];
+          var picked = offers.filter(function (o) { return offerLabel(o) === e.detail.value; })[0];
+          var next2 = s.b.productOfferSelections.slice();
+          next2[j] = Object.assign({}, sel, { offerId: picked ? picked.id : "" });
+          set("productOfferSelections", next2);
+          return;
+        }
+      });
+      root.addEventListener("click", function (e) {
+        var t;
+        if ((t = e.target.closest("[data-step-go]"))) { if (!t.disabled) go(+t.getAttribute("data-step-go")); return; }
+        if (e.target.closest("[data-back]")) { go(s.step - 1); return; }
+        if (e.target.closest("[data-continue]")) { go(s.step + 1); return; }
+        if (e.target.closest("[data-sel-add]")) { set("productOfferSelections", s.b.productOfferSelections.concat([{ product: "", offerId: "" }])); return; }
+        if ((t = e.target.closest("[data-sel-remove]"))) {
+          var i = +t.getAttribute("data-sel-remove");
+          set("productOfferSelections", s.b.productOfferSelections.filter(function (_, idx) { return idx !== i; }));
+          return;
+        }
+        if ((t = e.target.closest("[data-switch-knob], [role='switch']"))) {
+          e.preventDefault();
+          e.stopPropagation();
+          var nextVal = !s.b.hasTrial;
+          set("hasTrial", nextVal);
+          CRM.toast.success("Available for trial is now " + (nextVal ? "enabled" : "disabled"));
+          return;
+        }
+        if (e.target.closest('[data-act="save"]')) save();
+      });
+
+      root.addEventListener("keydown", function (e) {
+        if ((e.key === "Enter" || e.key === " ") && e.target.closest("[data-switch-knob], [role='switch']")) {
+          e.preventDefault();
+          var nextVal = !s.b.hasTrial;
+          set("hasTrial", nextVal);
+          CRM.toast.success("Available for trial is now " + (nextVal ? "enabled" : "disabled"));
+        }
+      });
+      E.bindPricingMatrix(root, function () { return s.b.pricingOptions; }, function (p) { set("pricingOptions", p); });
+
+      mount();
+      CRM.watch([PM.bundleOffersStore, PM.productsStore, PM.singleOffersStore, PM.bundleGroupsStore], render);
+    });
+  </script>
+</body>
+</html>

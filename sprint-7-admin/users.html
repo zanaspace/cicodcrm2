@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Users · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/editor.js"></script>
+  <script src="../assets/js/shared/settings-shared.js"></script>
+</head>
+<!-- Next.js: src/app/crm/settings/users/page.tsx -> src/app/crm/settings/components/UsersView.tsx  (route "/crm/settings/users"; ?invite=1 opens the invite drawer) -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/settings/users">
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, raw = CRM.raw, esc = CRM.esc, ui = CRM.ui, fmt = CRM.fmt, cn = CRM.cn, T = CRM.ui.T;
+      var S = CRM.lib("mock/settings"), SH = CRM.settingsShared, E = CRM.editor;
+      var inputClass = E.inputClass;
+
+      var ANY = "All roles";
+      var VIEWS = [
+        { id: "active", label: "Active" },
+        { id: "stale", label: "Not signed in " + S.STALE_DAYS + "+ days" },
+        { id: "invited", label: "Invited" },
+        { id: "deactivated", label: "Deactivated" },
+      ];
+      var isStale = function (u) { return u.status === "Active" && !!u.lastActiveAt && SH.daysSince(u.lastActiveAt) >= S.STALE_DAYS; };
+      var inView = function (u, v) { return v === "active" ? u.status === "Active" : v === "stale" ? isStale(u) : v === "invited" ? u.status === "Invited" : u.status === "Deactivated"; };
+      var statusOf = function (u) { return u.status === "Active" ? "Active" : u.status === "Invited" ? "Pending" : "Draft"; };
+      var byId = function (id) { return S.usersStore.get().find(function (x) { return x.id === id; }); };
+
+      var state = { query: "" };
+      var inviteDrawer = null, userDrawer = null, roleModal = null;
+
+      function getView() { return CRM.query().get("view") || "active"; }
+      function getRole() { return CRM.query().get("role") || ANY; }
+      function setParams(patch) {
+        var p = {};
+        Object.keys(patch).forEach(function (k) { var v = patch[k]; p[k] = (!v || v === ANY || (k === "view" && v === "active")) ? null : v; });
+        CRM.setParams(p);
+        render();
+      }
+
+      /* ---------------- Page ---------------- */
+      function render() {
+        var users = S.useUsers(), roles = S.useRoles();
+        var view = getView(), role = getRole();
+        var q = state.query.trim().toLowerCase();
+        var base = users.filter(function (u) { return (role === ANY || S.roleName(u.roleId) === role) && (!q || (u.name + " " + u.email).toLowerCase().indexOf(q) >= 0); });
+        var counts = {};
+        VIEWS.forEach(function (v) { counts[v.id] = base.filter(function (u) { return inView(u, v.id); }).length; });
+        var rows = base.filter(function (u) { return inView(u, view); }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+        var staleAll = users.filter(isStale).length;
+
+        var out = ui.pageHeader("Users", "Who can sign in to the CRM, and which role decides what they can do.",
+          '<a href="' + CRM.href("/crm/settings/roles") + '">' + ui.button("Roles &amp; permissions", { variant: "outline", icon: "Shield" }) + "</a>" +
+          ui.button("Invite user", { icon: "UserPlus", attrs: 'data-action="invite"' }));
+
+        if (staleAll > 0 && view !== "stale") {
+          out += ui.alert({
+            tone: "warning", cls: "mb-6",
+            title: esc(staleAll + " active user" + (staleAll === 1 ? " hasn't" : "s haven't") + " signed in for " + S.STALE_DAYS + "+ days"),
+            actions: ui.button("Review them", { size: "sm", variant: "outline", attrs: 'data-action="review"' }),
+            body: "Unused accounts are a security risk. Deactivate the ones that no longer need access.",
+          });
+        }
+
+        out += '<div class="mb-6">' + SH.tabs({ label: "User views", tabs: VIEWS, value: view, counts: counts, urgent: ["stale"] }) + "</div>";
+
+        var heads = ["User", "Role", view === "invited" ? "Invited" : view === "deactivated" ? "Deactivated" : "Last signed in", "Phone", "Added", "Status"];
+        var body;
+        if (rows.length === 0) {
+          body = '<tr class="' + cn(T.tr, "hover:bg-transparent") + '"><td colspan="7" class="' + cn(T.td, "py-16 text-center") + '">' +
+            '<div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center mb-3 mx-auto">' + CRM.icon("Inbox", "w-5 h-5 text-[var(--primary)]") + "</div>" +
+            '<p class="font-semibold m-0">No users here</p></td></tr>';
+        } else {
+          body = rows.map(function (u) {
+            var stale = isStale(u);
+            var when = u.status === "Invited" ? html`<span>${SH.ago(u.invitedAt)}<span class="block text-[0.78rem] text-[var(--muted-foreground)]">Not accepted yet</span></span>`
+              : u.status === "Deactivated" ? html`<span>${fmt.formatDate(u.deactivatedAt)}<span class="block text-[0.78rem] text-[var(--muted-foreground)] max-w-[220px] truncate" title="${u.deactivatedReason || ""}">${u.deactivatedReason}</span></span>`
+              : html`<span class="${cn(stale && "text-[var(--warning)] font-semibold flex items-center gap-1")}">${stale ? raw(CRM.icon("Clock", "w-3.5 h-3.5")) : ""}${SH.ago(u.lastActiveAt)}</span>`;
+            return html`<tr data-user-row="${u.id}" class="${cn(T.tr, "cursor-pointer group")}">
+              ${raw(ui.td(html`<div class="flex items-center gap-3">
+                  ${raw(SH.avatar(u.name, u.status !== "Active"))}
+                  <div>
+                    <div class="font-semibold group-hover:text-[var(--primary)]">${u.name}${u.id === S.CURRENT_USER_ID ? raw('<span class="ml-2 text-[0.75rem] font-semibold text-[var(--muted-foreground)]">(you)</span>') : ""}</div>
+                    <div class="text-[0.8rem] text-[var(--muted-foreground)]">${u.email}</div>
+                  </div>
+                </div>`, "whitespace-nowrap"))}
+              ${raw(ui.td(ui.badge(esc(S.roleName(u.roleId)), u.roleId === "admin" ? "secondary" : "muted")))}
+              ${raw(ui.td(String(when), "whitespace-nowrap text-[0.88rem]"))}
+              ${raw(ui.td(esc(fmt.formatPhone(u.phone)), "whitespace-nowrap text-[0.88rem]"))}
+              ${raw(ui.td(html`${fmt.formatDate(u.createdAt)}<span class="block text-[0.78rem] text-[var(--muted-foreground)]">by ${u.createdBy}</span>`, "whitespace-nowrap text-[0.85rem]"))}
+              ${raw(ui.td(ui.statusBadge(statusOf(u), u.status)))}
+              ${raw(ui.actionsTd(ui.rowActionsTrigger('data-row-actions="' + esc(u.id) + '"', "Actions for " + u.name)))}
+            </tr>`;
+          }).join("");
+        }
+
+        out += html`<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm flex flex-col">
+          <div class="p-6 flex items-end gap-4 flex-wrap border-b border-[var(--border)]">
+            ${raw(SH.searchBox({ id: "user-search", value: state.query, placeholder: "Name or email" }))}
+            <div class="flex flex-col gap-1.5">
+              <span class="text-[0.85rem] font-bold">Role</span>
+              ${raw(ui.select({ ariaLabel: "Role", value: role, options: [ANY].concat(roles.map(function (r) { return r.name; })), cls: "w-[220px] h-[2.8rem]", attrs: "data-role-filter" }))}
+            </div>
+            ${state.query || role !== ANY ? raw('<button type="button" data-action="clear" class="h-[2.8rem] px-2 text-[0.85rem] font-semibold text-[var(--primary)] flex items-center gap-1">' + CRM.icon("X", "w-4 h-4") + " Clear filters</button>") : ""}
+          </div>
+          <div class="w-full overflow-x-auto">
+            <div class="${T.wrap}"><table class="${cn(T.table, "min-w-full border-none shadow-none rounded-none")}">
+              <thead class="${T.thead}"><tr class="${cn(T.tr, "hover:bg-transparent")}">${heads.map(function (h) { return raw(ui.th(esc(h), "whitespace-nowrap")); })}${raw(ui.actionsTh())}</tr></thead>
+              <tbody class="${T.tbody}">${raw(body)}</tbody>
+            </table></div>
+          </div>
+        </div>`;
+
+        CRM.render(root, out);
+        paintUserDrawer();
+        paintRoleModal();
+      }
+
+      /* ---------------- Row actions ---------------- */
+      function guarded(u, then) { var why = S.adminGuard(u.id); if (why) CRM.toast.error(why); else then(); }
+      function actionsFor(u) {
+        var a = [{ label: "View details", icon: "Eye", onSelect: function () { openUserDrawer(u.id); } }];
+        if (u.status !== "Deactivated") a.push({ label: "Change role…", icon: "Shield", onSelect: function () { openRoleModal(u.id); } });
+        if (u.status === "Invited") a.push({ label: "Resend invite", icon: "Send", onSelect: function () { S.resendInvite(u.id); CRM.toast.success("Invite sent again to " + u.email); } });
+        if (u.status === "Deactivated") a.push({ label: "Reactivate", icon: "UserCheck", onSelect: function () { confirmReactivate(u); } });
+        if (u.status !== "Deactivated") a.push({ label: u.status === "Invited" ? "Cancel invite" : "Deactivate", icon: "UserX", danger: true, onSelect: function () { guarded(u, function () { confirmDeactivate(u); }); } });
+        return a;
+      }
+
+      function confirmDeactivate(u) {
+        var invited = u.status === "Invited";
+        ui.confirm({
+          tone: "danger", icon: "UserX",
+          title: invited ? "Cancel the invite for " + u.name + "?" : "Deactivate " + u.name + "?",
+          description: invited ? "The invite link stops working." : "They can't sign in from now on.",
+          impact: invited ? undefined : [
+            "Their name stays on everything they created or changed",
+            "Leads they own keep their owner; reassign them from Pipeline › Leads",
+            "You can reactivate them later with the same role",
+          ],
+          reasons: S.DEACTIVATE_REASONS,
+          confirmLabel: invited ? "Cancel invite" : "Deactivate",
+        }).then(function (r) {
+          if (!r) return;
+          S.deactivateUser(u.id, (r && r.reason) || "Other", r && r.note);
+          CRM.toast.success(invited ? "Invite for " + u.name + " cancelled" : u.name + " deactivated");
+        });
+      }
+      function confirmReactivate(u) {
+        ui.confirm({
+          icon: "UserCheck",
+          title: "Reactivate " + u.name + "?",
+          description: u.lastActiveAt ? "They can sign in again straight away." : "They never accepted their invite, so a new one is sent.",
+          impact: ["Role: " + S.roleName(u.roleId) + ". Change it first if their job has changed."],
+          confirmLabel: "Reactivate",
+        }).then(function (r) {
+          if (!r) return;
+          S.reactivateUser(u.id);
+          CRM.toast.success(u.name + " reactivated");
+        });
+      }
+
+      /* ---------------- Invite ---------------- */
+      function openInvite() {
+        if (inviteDrawer) return;
+        var v = { name: "", email: "", phone: "", roleId: "" }, errors = {};
+        var d = (inviteDrawer = ui.drawer({
+          title: "Invite a user",
+          subtitle: "They get an email with a link to set their own password. Nobody else ever sees it.",
+          footer: ui.button("Cancel", { variant: "outline", attrs: "data-cancel" }) + ui.button("Send invite", { icon: "Send", attrs: "data-send" }),
+          onClose: function () { inviteDrawer = null; CRM.setParams({ invite: null }); },
+        }));
+        function formField(label, required, error, hint, hintTone, control) {
+          return '<label class="flex flex-col gap-1.5"><span class="text-[0.85rem] font-bold">' + esc(label) + (required ? '<span class="text-[var(--destructive)]"> *</span>' : "") + "</span>" + control +
+            (error ? '<span class="text-[0.78rem] text-[var(--destructive)]">' + esc(error) + "</span>" : hint ? '<span class="' + cn("text-[0.78rem]", hintTone === "warning" ? "text-[var(--warning)] font-semibold" : "text-[var(--muted-foreground)]") + '">' + esc(hint) + "</span>" : "") + "</label>";
+        }
+        function paint() {
+          var roles = S.useRoles();
+          var email = v.email.trim().toLowerCase();
+          var outside = /@/.test(email) && !/@(cicod\.com|crowninteractive\.com)$/.test(email);
+          var phoneE = v.phone ? fmt.toE164(v.phone) : null;
+          var h = '<div class="flex flex-col gap-5">' +
+            formField("Full name", true, errors.name, undefined, undefined, '<input id="inv-name" class="' + inputClass + '" value="' + esc(v.name) + '" placeholder="e.g. Amaka Okeke" />') +
+            formField("Work email", true, errors.email, !errors.email && outside ? "This isn't a company address. Check it's right before sending." : undefined, outside ? "warning" : undefined,
+              '<input id="inv-email" class="' + inputClass + '" type="email" value="' + esc(v.email) + '" placeholder="name@cicod.com" />') +
+            formField("Phone", false, errors.phone, !errors.phone && v.phone && phoneE ? "Saved as " + fmt.formatPhone(phoneE) : "Optional", undefined,
+              '<input id="inv-phone" class="' + inputClass + '" value="' + esc(v.phone) + '" placeholder="0803 123 4567" />') +
+            '<div class="flex flex-col gap-2"><span class="text-[0.85rem] font-bold">Role <span class="text-[var(--destructive)]">*</span></span>' +
+            '<div role="radiogroup" aria-label="Role" class="flex flex-col gap-2">' + roles.map(function (r) {
+              var on = v.roleId === r.id;
+              return '<button type="button" role="radio" aria-checked="' + on + '" data-invite-role="' + esc(r.id) + '" class="' + cn("text-left px-4 py-3 rounded-lg border-[1.5px] transition-colors flex items-start gap-3", on ? "border-[var(--primary)] bg-[var(--accent)]" : "border-[var(--border)] hover:border-[var(--primary)]/50") + '">' +
+                '<span class="' + cn("mt-0.5 w-4 h-4 rounded-full border-2 shrink-0", on ? "border-[var(--primary)] bg-[var(--primary)]" : "border-[var(--input)]") + '"></span>' +
+                '<span><span class="font-heading font-semibold text-[0.9rem] block">' + esc(r.name) + '</span><span class="text-[0.78rem] text-[var(--muted-foreground)]">' + esc(r.description) + "</span></span></button>";
+            }).join("") + "</div>" +
+            (errors.roleId ? '<span class="text-[0.78rem] text-[var(--destructive)]">' + esc(errors.roleId) + "</span>" : "") + "</div></div>";
+          d.setBody(h);
+        }
+        function set(k, value) { v[k] = value; errors[k] = ""; paint(); }
+        function submit() {
+          var users = S.useUsers();
+          var email = v.email.trim().toLowerCase();
+          var e = {};
+          if (!v.name.trim()) e.name = "Enter their name";
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) e.email = "Enter a valid email";
+          else if (users.some(function (u) { return u.email === email && u.status !== "Deactivated"; })) e.email = "Someone already uses this email";
+          var phone = v.phone.trim() ? fmt.toE164(v.phone) : "";
+          if (phone === null) e.phone = "Enter a Nigerian mobile number, e.g. 0803 123 4567";
+          if (!v.roleId) e.roleId = "Choose a role";
+          if (Object.keys(e).length) { errors = e; paint(); return; }
+          var reactivate = users.find(function (u) { return u.email === email && u.status === "Deactivated"; });
+          if (reactivate) { e.email = reactivate.name + " had this email and was deactivated. Reactivate them instead."; errors = e; paint(); return; }
+          var u = S.inviteUser({ name: v.name.trim(), email: email, phone: phone || "", roleId: v.roleId });
+          CRM.toast.success("Invite sent to " + u.email);
+          d.close();
+        }
+        d.body.addEventListener("input", function (e) {
+          var id = e.target.id;
+          if (id === "inv-name") set("name", e.target.value);
+          else if (id === "inv-email") set("email", e.target.value);
+          else if (id === "inv-phone") set("phone", e.target.value);
+        });
+        d.body.addEventListener("click", function (e) { var b = e.target.closest("[data-invite-role]"); if (b) set("roleId", b.getAttribute("data-invite-role")); });
+        d.footer.addEventListener("click", function (e) {
+          if (e.target.closest("[data-cancel]")) d.close();
+          else if (e.target.closest("[data-send]")) submit();
+        });
+        paint();
+        var first = d.body.querySelector("#inv-name");
+        if (first) first.focus();
+      }
+      function setInviting(open) {
+        if (open) { CRM.setParams({ invite: 1 }); openInvite(); }
+        else if (inviteDrawer) inviteDrawer.close();
+      }
+
+      /* ---------------- Change role ---------------- */
+      function openRoleModal(userId) {
+        if (roleModal) roleModal.m.close();
+        var u0 = byId(userId);
+        var m = ui.modal({ title: "Change role: " + u0.name, maxWidth: "max-w-xl", body: "", footer: "", onClose: function () { if (roleModal && roleModal.m === m) roleModal = null; } });
+        roleModal = { m: m, userId: userId, to: u0.roleId };
+        m.body.addEventListener("click", function (e) { var b = e.target.closest("[data-to-role]"); if (b) { roleModal.to = b.getAttribute("data-to-role"); paintRoleModal(); } });
+        m.footer.addEventListener("click", function (e) {
+          if (e.target.closest("[data-cancel]")) m.close();
+          else if (e.target.closest("[data-save]")) {
+            var user = byId(roleModal.userId), target = S.useRoles().find(function (r) { return r.id === roleModal.to; });
+            S.changeRole(user.id, roleModal.to);
+            CRM.toast.success(user.name + " is now " + target.name);
+            m.close();
+          }
+        });
+        paintRoleModal();
+      }
+      function paintRoleModal() {
+        if (!roleModal) return;
+        var m = roleModal.m, user = byId(roleModal.userId), to = roleModal.to;
+        var roles = S.useRoles();
+        var from = roles.find(function (r) { return r.id === user.roleId; });
+        var target = roles.find(function (r) { return r.id === to; });
+        var changes = to === user.roleId ? [] : S.accessChanges(from.access, target.access);
+        var guard = user.roleId === "admin" && to !== "admin" ? S.adminGuard(user.id) : null;
+        m.setTitle("Change role: " + user.name);
+        var h = '<div class="flex flex-col gap-4"><div role="radiogroup" aria-label="New role" class="grid grid-cols-2 gap-2">' + roles.map(function (r) {
+          var on = to === r.id;
+          return '<button type="button" role="radio" aria-checked="' + on + '" data-to-role="' + esc(r.id) + '" class="' + cn("text-left px-3 py-2.5 rounded-lg border-[1.5px] transition-colors", on ? "border-[var(--primary)] bg-[var(--accent)]" : "border-[var(--border)] hover:border-[var(--primary)]/50") + '">' +
+            '<span class="font-heading font-semibold text-[0.88rem] flex items-center justify-between">' + esc(r.name) + (r.id === user.roleId ? '<span class="text-[0.7rem] font-semibold text-[var(--muted-foreground)]">Current</span>' : "") + "</span>" +
+            '<span class="text-[0.75rem] text-[var(--muted-foreground)] line-clamp-1">' + esc(r.description) + "</span></button>";
+        }).join("") + "</div>";
+        if (guard) h += ui.alert({ tone: "destructive", title: "Can't change this role", body: esc(guard) });
+        if (!guard && changes.length > 0) {
+          h += '<div class="rounded-lg border border-[var(--border)] p-4"><div class="text-[0.8rem] font-bold uppercase tracking-wider text-[var(--muted-foreground)] mb-2">What changes for ' + esc(user.name.split(" ")[0]) + "</div>" +
+            '<ul class="m-0 pl-0 list-none flex flex-col gap-1.5 text-[0.86rem]">' + changes.map(function (c) { return '<li class="flex gap-2"><span class="text-[var(--primary)]">•</span>' + esc(c) + "</li>"; }).join("") + "</ul></div>";
+        }
+        h += "</div>";
+        m.setBody(h);
+        m.setFooter(ui.button("Cancel", { variant: "outline", attrs: "data-cancel" }) +
+          ui.button(to === user.roleId ? "Choose a new role" : esc("Make " + target.name), { disabled: to === user.roleId || !!guard, attrs: "data-save" }));
+      }
+
+      /* ---------------- Details ---------------- */
+      function openUserDrawer(userId) {
+        if (userDrawer) userDrawer.d.close();
+        var d = ui.drawer({ title: "", onClose: function () { if (userDrawer && userDrawer.d === d) userDrawer = null; } });
+        userDrawer = { d: d, userId: userId };
+        d.footer.addEventListener("click", function (e) {
+          var user = byId(userId);
+          if (e.target.closest("[data-reactivate]")) { d.close(); confirmReactivate(user); }
+          else if (e.target.closest("[data-deactivate]")) { d.close(); guarded(user, function () { confirmDeactivate(user); }); }
+          else if (e.target.closest("[data-change-role]")) { d.close(); openRoleModal(user.id); }
+        });
+        paintUserDrawer();
+      }
+      function paintUserDrawer() {
+        if (!userDrawer) return;
+        var d = userDrawer.d, user = byId(userDrawer.userId);
+        var roles = S.useRoles(), auditLog = S.useAudit();
+        var role = roles.find(function (r) { return r.id === user.roleId; });
+        var history = auditLog.filter(function (a) { return a.target === user.name || a.actor === user.name; }).slice(0, 6);
+        d.setTitle(user.name);
+        d.setSubtitle('<span class="flex items-center gap-2">' + ui.statusBadge(statusOf(user), user.status) + esc(user.email) + "</span>");
+        d.setFooter(user.status === "Deactivated"
+          ? ui.button("Reactivate", { icon: "UserCheck", attrs: "data-reactivate" })
+          : ui.button(user.status === "Invited" ? "Cancel invite" : "Deactivate", { variant: "outline", attrs: "data-deactivate" }) + ui.button("Change role", { icon: "Shield", attrs: "data-change-role" }));
+        var h = html`<dl class="grid grid-cols-[130px_1fr] gap-y-3 text-[0.88rem] m-0">
+          <dt class="text-[var(--muted-foreground)]">Phone</dt><dd class="m-0">${fmt.formatPhone(user.phone)}</dd>
+          <dt class="text-[var(--muted-foreground)]">Last signed in</dt><dd class="m-0">${user.lastActiveAt ? SH.dateTime(user.lastActiveAt) : "Never"}</dd>
+          <dt class="text-[var(--muted-foreground)]">Added</dt><dd class="m-0">${fmt.formatDate(user.createdAt)} by ${user.createdBy}</dd>
+          ${user.deactivatedReason ? html`<dt class="text-[var(--muted-foreground)]">Deactivated</dt><dd class="m-0">${fmt.formatDate(user.deactivatedAt)} · ${user.deactivatedReason}</dd>` : ""}
+        </dl>`;
+        if (role) {
+          h += html`<div class="mt-6">
+            <div class="text-[0.8rem] font-bold uppercase tracking-wider text-[var(--muted-foreground)] mb-2">Role: ${role.name}</div>
+            <ul class="m-0 p-0 list-none rounded-lg border border-[var(--border)] divide-y divide-[var(--border)]">${S.MODULES.map(function (mod) {
+              var a = role.access[mod.id];
+              var lvl = S.ACCESS_LEVELS.find(function (l) { return l.id === a; }).label;
+              return html`<li class="px-4 py-2.5 flex items-center justify-between text-[0.86rem]">
+                <span>${mod.label}</span>
+                <span class="${cn("font-semibold flex items-center gap-1", a === "none" ? "text-[var(--muted-foreground)]" : a === "full" ? "text-[var(--primary)]" : "")}">${a !== "none" ? raw(CRM.icon("Check", "w-3.5 h-3.5")) : ""}${lvl}</span>
+              </li>`;
+            })}</ul>
+            <a href="${CRM.href("/crm/settings/roles?role=" + role.id)}" class="inline-block mt-2 text-[0.82rem] font-semibold text-[var(--primary)]">Open ${role.name} role</a>
+          </div>`;
+        }
+        h += html`<div class="mt-6">
+          <div class="text-[0.8rem] font-bold uppercase tracking-wider text-[var(--muted-foreground)] mb-2">History</div>
+          ${history.length === 0 ? raw('<p class="m-0 text-[0.85rem] text-[var(--muted-foreground)]">No changes recorded yet.</p>') : html`<ul class="m-0 p-0 list-none flex flex-col gap-3">${history.map(function (a) {
+            return html`<li class="text-[0.85rem]"><b>${a.action}</b>${a.detail ? " · " + a.detail : ""}<span class="block text-[0.78rem] text-[var(--muted-foreground)]">${SH.dateTime(a.at)} · by ${a.actor}</span></li>`;
+          })}</ul>`}
+        </div>`;
+        d.setBody(String(h));
+      }
+
+      /* ---------------- Events ---------------- */
+      root.addEventListener("click", function (e) {
+        var t;
+        if ((t = e.target.closest("[data-row-actions]"))) {
+          var u = byId(t.getAttribute("data-row-actions"));
+          ui.rowActions(t, actionsFor(u));
+          return;
+        }
+        if ((t = e.target.closest("[data-tab]"))) { setParams({ view: t.getAttribute("data-tab") }); return; }
+        if ((t = e.target.closest("[data-action]"))) {
+          var a = t.getAttribute("data-action");
+          if (a === "invite") setInviting(true);
+          else if (a === "review") setParams({ view: "stale" });
+          else if (a === "clear") { state.query = ""; setParams({ role: null }); }
+          return;
+        }
+        if (e.target.closest("[data-stop]")) return;
+        if ((t = e.target.closest("[data-user-row]"))) openUserDrawer(t.getAttribute("data-user-row"));
+      });
+      root.addEventListener("input", function (e) { if (e.target.id === "user-search") { state.query = e.target.value; render(); } });
+      root.addEventListener("crm:select", function (e) { if (e.target.closest("[data-role-filter]")) setParams({ role: e.detail.value }); });
+
+      CRM.watch([S.usersStore, S.rolesStore, S.auditStore], render);
+      if (CRM.query().get("invite") === "1") openInvite();
+    });
+  </script>
+</body>
+</html>

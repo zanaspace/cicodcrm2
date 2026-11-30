@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Product Offer · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/editor.js"></script>
+  <script src="../assets/js/shared/product-management-data.js"></script>
+</head>
+<!-- Restored legacy flow: src/app/crm/product-management/offers/single-offers/components/SingleOfferModal.tsx, now a separate full-page
+     4-step editor (route "/crm/product-management/offers/single-offers/[id]"; id may be "new"), matching legacy's 4 named sections:
+     Product Information, Features Setup, Subscription (7 subscription types + pricing), Other Information.
+     Built with the same Stepper/Card/Field/PricingMatrix kit as the catalogue Plan editor (shared/editor.js), not legacy's own visuals. -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/product-management/offers/single-offers/[id]">
+  <div id="page"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, ui = CRM.ui, cn = CRM.cn, raw = CRM.raw, E = CRM.editor, PM = CRM.pm;
+      var inputClass = E.inputClass;
+
+      var STEPS = ["Product Information", "Features Setup", "Subscription", "Other Information"];
+
+      function blank() {
+        return {
+          offerCode: "", offerName: "", product: "", tenantType: "MERCHANT",
+          productCaptionIds: [], serviceFeatureIds: [], subscriptionType: "PER_USER", pricingOptions: [],
+          isRecommended: false, hasTrial: false, priority: 1,
+        };
+      }
+
+      var id, isNew, s;
+
+      function findOriginal() { return isNew ? undefined : PM.singleOfferById(id); }
+      function mount() {
+        id = CRM.routeParams.id || "";
+        isNew = id === "new";
+        var original = findOriginal();
+        s = { offer: original ? JSON.parse(JSON.stringify(original)) : blank(), newFeature: "", step: 0, maxReached: isNew ? 0 : STEPS.length - 1, errors: {}, autoFocus: isNew };
+      }
+      function set(k, v) {
+        s.offer = Object.assign({}, s.offer); s.offer[k] = v;
+        s.errors = Object.assign({}, s.errors); s.errors[k] = "";
+        render();
+      }
+
+      function derive() {
+        var o = s.offer;
+        var product = PM.productByName(o.product);
+        var captions = product ? PM.productCaptionsForProduct(product.name) : [];
+        var features = product ? PM.serviceFeaturesForProduct(product.code) : [];
+        return { product: product, captions: captions, features: features };
+      }
+
+      function validateStep0() {
+        var o = s.offer, e = {};
+        if (!o.tenantType) e.tenantType = "Tenant Type is required";
+        if (!o.product) e.product = "Product is required";
+        if (!o.offerCode.trim()) e.offerCode = "Product Offer Code is required";
+        else {
+          var others = PM.useSingleOffers().filter(function (x) { return x.id !== id; });
+          if (others.some(function (x) { return x.offerCode.toLowerCase() === o.offerCode.trim().toLowerCase(); })) e.offerCode = "This offer code already exists";
+        }
+        if (!o.offerName.trim()) e.offerName = "Product Offer Name is required";
+        s.errors = e;
+        return Object.keys(e).length === 0;
+      }
+      function validateAll() {
+        var ok0 = validateStep0();
+        var e = s.errors;
+        if (!s.offer.subscriptionType) e.subscriptionType = "Subscription Type is required";
+        s.errors = e;
+        render();
+        return ok0 && Object.keys(e).length === 0;
+      }
+
+      function setStep(i) { s.step = i; render(); }
+      function go(i) {
+        if (i > s.step && s.step === 0 && !validateStep0()) { render(); return; }
+        s.maxReached = Math.max(s.maxReached, i);
+        setStep(i);
+      }
+
+      function save() {
+        if (!validateAll()) { setStep(0); CRM.toast.error("Please fix the highlighted fields"); return; }
+        var o = s.offer;
+        var clean = {
+          offerCode: o.offerCode.trim(), offerName: o.offerName.trim(), product: o.product, tenantType: o.tenantType,
+          productCaptionIds: o.productCaptionIds, serviceFeatureIds: o.serviceFeatureIds, subscriptionType: o.subscriptionType,
+          pricingOptions: o.pricingOptions, isRecommended: o.isRecommended, hasTrial: o.hasTrial, priority: Number(o.priority) || 1,
+        };
+        if (isNew) {
+          var row = Object.assign({ id: "so-" + Date.now() }, clean, { createdBy: CRM.fmt.CURRENT_USER, createdTime: PM.formatNow(), updatedBy: "", updatedTime: "", status: "Active", webVisibility: true });
+          PM.singleOffersStore.set(function (prev) { return [row].concat(prev); });
+          CRM.toast.success("Offer created successfully!");
+          CRM.setParams({ id: row.id });
+          mount();
+          render();
+        } else {
+          PM.updateSingleOffer(id, clean);
+          CRM.toast.success("Offer updated successfully!");
+          mount();
+          render();
+        }
+      }
+
+      function notFound() {
+        return html`<div class="flex flex-col items-center justify-center text-center gap-3 py-24 border border-dashed border-[var(--border)] rounded-xl bg-[var(--card)]">
+          <div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center">${raw(CRM.icon("SearchX", "w-5 h-5 text-[var(--primary)]"))}</div>
+          <p class="font-heading font-bold text-[1.1rem] m-0">No product offer with id "${id}"</p>
+          <a href="${CRM.href("/crm/product-management/offers/single-offers")}">${raw(ui.button("Back to Product Offers", { variant: "outline" }))}</a>
+        </div>`;
+      }
+
+      function stepBody(d) {
+        var o = s.offer, e = s.errors, step = s.step;
+        if (step === 0) {
+          return E.card("Product Information", "Tag", "", html`<div class="grid grid-cols-2 gap-5">
+            ${raw(E.field({ label: "Tenant Type", required: true, error: e.tenantType }, ui.select({ options: PM.TENANT_TYPES, value: o.tenantType, attrs: "data-tenant-type" })))}
+            ${raw(E.field({ label: "Product", required: true, error: e.product }, ui.select({ options: ["Select Product"].concat(PM.useProducts().map(function (p) { return p.name; })), value: o.product || "Select Product", attrs: "data-product-select" })))}
+            ${raw(E.field({ label: "Product Offer Code", required: true, error: e.offerCode }, '<input id="offer-code" class="' + cn(inputClass, "font-mono") + '" value="' + CRM.esc(o.offerCode) + '" placeholder="Enter code"' + (isNew ? "" : " disabled") + " />"))}
+            ${raw(E.field({ label: "Product Offer Name", required: true, error: e.offerName }, '<input id="offer-name" class="' + inputClass + '" value="' + CRM.esc(o.offerName) + '" placeholder="Enter name" />'))}
+          </div>`.s);
+        }
+        if (step === 1) {
+          if (!d.product) return E.card("Features Setup", "ListChecks", "", '<p class="text-[0.85rem] text-[var(--muted-foreground)] m-0">Choose a product on Product Information first.</p>');
+          return E.card("Features Setup", "ListChecks", html`<span class="text-[0.8rem] text-[var(--muted-foreground)]">for ${d.product.name}</span>`.s, html`
+            <div class="mb-5">
+              <div class="text-[0.85rem] font-bold mb-2">Add Product Captions</div>
+              <div class="grid grid-cols-2 gap-2">
+                ${d.captions.length === 0 ? '<p class="text-[0.85rem] text-[var(--muted-foreground)] m-0 col-span-2">No captions for this product yet. Add some in Product Captions.</p>' : d.captions.map(function (c) {
+                  var on = o.productCaptionIds.indexOf(c.id) >= 0;
+                  return html`<label class="${cn("flex items-center gap-3 p-3 rounded-lg border-[1.5px] cursor-pointer transition-colors", on ? "border-[var(--primary)] bg-[var(--accent)]" : "border-[var(--border)] hover:border-[var(--primary)]/50")}">
+                    <input type="checkbox" data-caption="${c.id}"${raw(on ? " checked" : "")} class="w-4 h-4 accent-[var(--primary)]" />
+                    <span class="text-[0.88rem]">${c.name}</span>
+                  </label>`;
+                })}
+              </div>
+            </div>
+            <div>
+              <div class="text-[0.85rem] font-bold mb-2">Service Features (tick as may apply)</div>
+              <div class="grid grid-cols-2 gap-2">
+                ${d.features.map(function (f) {
+                  var on = o.serviceFeatureIds.indexOf(f.id) >= 0;
+                  return html`<label class="${cn("flex items-center gap-3 p-3 rounded-lg border-[1.5px] cursor-pointer transition-colors", on ? "border-[var(--primary)] bg-[var(--accent)]" : "border-[var(--border)] hover:border-[var(--primary)]/50")}">
+                    <input type="checkbox" data-feature="${f.id}"${raw(on ? " checked" : "")} class="w-4 h-4 accent-[var(--primary)]" />
+                    <span class="text-[0.88rem]">${f.name}</span>
+                  </label>`;
+                })}
+              </div>
+              <form id="new-feature-form" class="mt-5 flex gap-3">
+                <input id="new-feature" class="${inputClass}" value="${s.newFeature}" placeholder="Add a new ${d.product.name} feature" aria-label="New feature" />
+                ${raw(ui.button(" Add", { type: "submit", variant: "outline", icon: "Plus", iconCls: "w-4 h-4 mr-1", disabled: !s.newFeature.trim() }))}
+              </form>
+            </div>`.s);
+        }
+        if (step === 2) {
+          return E.card("Subscription", "Banknote", "", html`<div class="flex flex-col gap-5">
+            ${raw(E.field({ label: "Subscription Type", required: true, error: e.subscriptionType, cls: "max-w-sm" },
+              ui.select({ options: PM.SUBSCRIPTION_TYPES.map(function (t) { return PM.SUBSCRIPTION_TYPE_LABEL[t]; }), value: PM.SUBSCRIPTION_TYPE_LABEL[o.subscriptionType], attrs: "data-subscription-type" })))}
+            <div>
+              <p class="text-[0.85rem] text-[var(--muted-foreground)] mt-0 mb-3">Leave a cell empty if this offer isn't sold in that currency or period.</p>
+              ${raw(E.pricingMatrix(o.pricingOptions, PM.subscriptionTypeToBillingModel(o.subscriptionType)))}
+            </div>
+          </div>`.s);
+        }
+        return E.card("Other Information", "Gift", "", html`<div class="flex flex-col gap-4">
+          ${raw(E.switchRow("recommended", "Recommended offer", "Is this a recommended offer?", o.isRecommended))}
+          ${raw(E.switchRow("trial", "Available for trial", "Is this offer available for trial?", o.hasTrial))}
+          ${raw(E.field({ label: "Priority", hint: "Lower numbers appear first." }, '<input id="offer-priority" type="number" min="1" class="' + cn(inputClass, "w-32") + '" value="' + CRM.esc(o.priority) + '" />'))}
+        </div>`.s);
+      }
+
+      function render() {
+        if (!isNew && !findOriginal()) { CRM.render(root, notFound()); return; }
+        var d = derive(), o = s.offer, original = findOriginal();
+
+        var out = html`<div class="max-w-[1400px] w-full mx-auto flex flex-col gap-6">
+          <div class="flex items-start justify-between gap-6">
+            <div class="min-w-0">
+              <a href="${CRM.href("/crm/product-management/offers/single-offers")}" class="inline-flex items-center gap-1.5 text-[0.85rem] font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)] mb-2">
+                ${raw(CRM.icon("ArrowLeft", "w-4 h-4"))} Product Offers
+              </a>
+              <h1 class="text-2xl font-heading font-extrabold m-0 flex items-center gap-3">
+                ${isNew ? "New product offer" : original.offerName}
+                ${!isNew ? raw(ui.statusBadge(original.status)) : ""}
+              </h1>
+              ${!isNew ? html`<p class="text-[0.85rem] text-[var(--muted-foreground)] mt-1.5 mb-0">Code <span class="font-mono">${original.offerCode}</span> · Web visibility ${original.webVisibility ? "ON" : "OFF"}</p>` : ""}
+            </div>
+            <div class="flex items-center gap-3 shrink-0 pt-7">
+              ${raw(ui.button(isNew ? "Save" : "Save Changes", { icon: "Save", attrs: 'data-act="save"' }))}
+            </div>
+          </div>
+
+          ${raw(E.stepper(STEPS, s.step, s.maxReached))}
+
+          <div class="flex flex-col gap-6">
+            ${raw(stepBody(d))}
+            <div class="flex justify-between">
+              ${raw(ui.button("Back", { variant: "outline", disabled: s.step === 0, attrs: "data-back" }))}
+              ${s.step < STEPS.length - 1 ? raw(ui.button("Continue", { variant: "secondary", attrs: "data-continue" })) : ""}
+            </div>
+          </div>
+        </div>`;
+
+        CRM.render(root, out);
+        if (s.autoFocus && s.step === 0) { s.autoFocus = false; var n = CRM.$("#offer-code", root); if (n) n.focus(); }
+      }
+
+      root.addEventListener("input", function (e) {
+        var t = e.target;
+        if (t.id === "offer-code") set("offerCode", t.value);
+        else if (t.id === "offer-name") set("offerName", t.value);
+        else if (t.id === "new-feature") { s.newFeature = t.value; render(); }
+        else if (t.id === "offer-priority") set("priority", Math.max(1, Number(t.value)));
+      });
+      root.addEventListener("change", function (e) {
+        var t;
+        if ((t = e.target.closest("[data-caption]"))) {
+          var cid = t.getAttribute("data-caption"), on = s.offer.productCaptionIds.indexOf(cid) >= 0;
+          set("productCaptionIds", on ? s.offer.productCaptionIds.filter(function (x) { return x !== cid; }) : s.offer.productCaptionIds.concat([cid]));
+        } else if ((t = e.target.closest("[data-feature]"))) {
+          var fid = t.getAttribute("data-feature"), fon = s.offer.serviceFeatureIds.indexOf(fid) >= 0;
+          set("serviceFeatureIds", fon ? s.offer.serviceFeatureIds.filter(function (x) { return x !== fid; }) : s.offer.serviceFeatureIds.concat([fid]));
+        }
+      });
+      root.addEventListener("crm:select", function (e) {
+        if (e.target.closest("[data-tenant-type]")) set("tenantType", e.detail.value);
+        else if (e.target.closest("[data-product-select]")) set("product", e.detail.value === "Select Product" ? "" : e.detail.value);
+        else if (e.target.closest("[data-subscription-type]")) {
+          var key = Object.keys(PM.SUBSCRIPTION_TYPE_LABEL).filter(function (k) { return PM.SUBSCRIPTION_TYPE_LABEL[k] === e.detail.value; })[0];
+          set("subscriptionType", key || "PER_USER");
+        }
+      });
+      root.addEventListener("submit", function (e) {
+        if (e.target.id !== "new-feature-form") return;
+        e.preventDefault();
+        if (!s.newFeature.trim()) return;
+        var d = derive();
+        if (!d.product) return;
+        var f = PM.addServiceFeature(d.product.code, s.newFeature.trim());
+        s.newFeature = "";
+        set("serviceFeatureIds", s.offer.serviceFeatureIds.concat([f.id]));
+        CRM.toast.success("Feature added to the product");
+      });
+      root.addEventListener("click", function (e) {
+        var t;
+        if ((t = e.target.closest("[data-step-go]"))) { if (!t.disabled) go(+t.getAttribute("data-step-go")); return; }
+        if (e.target.closest("[data-back]")) { go(s.step - 1); return; }
+        if (e.target.closest("[data-continue]")) { go(s.step + 1); return; }
+        if ((t = e.target.closest("[data-switch-knob], [role='switch']"))) {
+          e.preventDefault();
+          e.stopPropagation();
+          var key = t.getAttribute("data-switch-knob") || "trial";
+          if (key === "recommended") {
+            var nextRec = !s.offer.isRecommended;
+            set("isRecommended", nextRec);
+            CRM.toast.success("Recommended offer is now " + (nextRec ? "enabled" : "disabled"));
+          } else {
+            var nextTrial = !s.offer.hasTrial;
+            set("hasTrial", nextTrial);
+            CRM.toast.success("Available for trial is now " + (nextTrial ? "enabled" : "disabled"));
+          }
+          return;
+        }
+        if (e.target.closest('[data-act="save"]')) save();
+      });
+
+      root.addEventListener("keydown", function (e) {
+        if ((e.key === "Enter" || e.key === " ") && e.target.closest("[data-switch-knob], [role='switch']")) {
+          e.preventDefault();
+          var key = e.target.closest("[data-switch-knob], [role='switch']").getAttribute("data-switch-knob") || "trial";
+          if (key === "recommended") {
+            var nextRec = !s.offer.isRecommended;
+            set("isRecommended", nextRec);
+            CRM.toast.success("Recommended offer is now " + (nextRec ? "enabled" : "disabled"));
+          } else {
+            var nextTrial = !s.offer.hasTrial;
+            set("hasTrial", nextTrial);
+            CRM.toast.success("Available for trial is now " + (nextTrial ? "enabled" : "disabled"));
+          }
+        }
+      });
+      E.bindPricingMatrix(root, function () { return s.offer.pricingOptions; }, function (p) { set("pricingOptions", p); });
+
+      mount();
+      CRM.watch([PM.singleOffersStore, PM.productsStore, PM.productCaptionsStore, PM.serviceFeaturesStore], render);
+    });
+  </script>
+</body>
+</html>

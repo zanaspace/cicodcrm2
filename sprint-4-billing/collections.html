@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Collections · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/billing-actions.js"></script>
+</head>
+<!-- Next.js: src/app/crm/billing/collections/page.tsx -> src/app/crm/billing/components/CollectionsView.tsx (+ actions.tsx CollectionActions)  (route "/crm/billing/collections") -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/billing/collections">
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, ui = CRM.ui, fmt = CRM.fmt, cn = CRM.cn, T = ui.T;
+      var B = CRM.lib("mock/billing"), C = CRM.lib("mock/customers"), K = CRM.lib("mock/catalogue");
+      var BA = CRM.billingActions;
+
+      var ALL = "all";
+      var state = { query: "" };
+      var view = { rows: [], bulkTargets: [] };
+
+      function setParam(k, v) {
+        var patch = {};
+        patch[k] = !v || v === ALL || v === "All policies" ? null : v;
+        CRM.setParams(patch);
+        render();
+      }
+
+      function render() {
+        var q = CRM.query();
+        var customers = C.useCustomers(), policies = B.policiesStore.get(), pauses = B.pausesStore.get(), plans = K.usePlans(), bundles = K.useBundles();
+        var stage = q.get("stage") || ALL;
+        var policyFilter = q.get("policy") || "All policies";
+        var query = state.query;
+
+        var inDunning = customers
+          .map(function (c) { return { c: c, s: B.getDunningState(c, policies, pauses) }; })
+          .filter(function (x) { return !!x.s; })
+          // Most urgent first: furthest past due.
+          .sort(function (a, b) { return b.s.daysPastDue - a.s.daysPastDue; });
+
+        var filtered = inDunning.filter(function (x) {
+          var c = x.c, s = x.s;
+          return (policyFilter === "All policies" || ((s.policy && s.policy.name) || "No policy") === policyFilter) &&
+            (!query || (c.company + " " + c.cicod + " " + (c.contacts[0] ? c.contacts[0].name : undefined)).toLowerCase().indexOf(query.toLowerCase()) >= 0);
+        });
+        var counts = {};
+        B.STAGES.forEach(function (st) { counts[st.id] = filtered.filter(function (x) { return x.s.stage === st.id; }).length; });
+        var rows = stage === ALL ? filtered : filtered.filter(function (x) { return x.s.stage === stage; });
+        var overdueValue = rows.filter(function (x) { return x.s.daysPastDue > 0; }).reduce(function (t, x) { return t + C.monthlyValue(x.c, bundles, plans); }, 0);
+        var uncovered = inDunning.filter(function (x) { return x.s.stage === "no_policy"; });
+        var bulkTargets = rows.filter(function (x) { return x.s.stage !== "paused"; });
+        view = { rows: rows, bulkTargets: bulkTargets };
+
+        var out = ui.pageHeader("Collections", "Customers due in the next 7 days or overdue, and where each one is in the dunning cycle.",
+          ui.button("Remind all in view (" + bulkTargets.length + ")", { variant: "outline", icon: "Send", disabled: bulkTargets.length === 0, attrs: "data-bulk" }));
+
+        if (uncovered.length > 0) {
+          out += ui.alert({
+            tone: "warning", cls: "mb-6",
+            title: CRM.esc(uncovered.length + " customer" + (uncovered.length === 1 ? " isn't" : "s aren't") + " covered by any dunning policy"),
+            actions: '<a href="' + CRM.href("/crm/billing/dunning") + '">' + ui.button("Review policies", { size: "sm" }) + "</a>",
+            body: CRM.esc(uncovered.map(function (x) { return x.c.company; }).join(", ") + " will never get an automatic reminder."),
+          });
+        }
+
+        out += html`<div role="tablist" aria-label="Dunning stage" class="flex items-center bg-[var(--muted)] p-1.5 rounded-lg w-full gap-1 overflow-x-auto mb-6">${[{ id: ALL, label: "All" }].concat(B.STAGES).map(function (st) {
+          var active = stage === st.id;
+          var n = st.id === ALL ? filtered.length : counts[st.id];
+          var urgent = (st.id === "ready_to_suspend" || st.id === "no_policy") && n > 0;
+          return html`<button role="tab" aria-selected="${active}" data-stage="${st.id}"
+            class="px-3 py-2 rounded-md font-heading font-semibold text-[0.82rem] transition-all whitespace-nowrap flex items-center gap-1.5 ${active ? "bg-[var(--card)] text-[var(--foreground)] shadow-sm" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"}">
+            ${st.label}
+            <span class="min-w-6 px-1.5 py-0.5 rounded-full text-[0.72rem] font-bold ${urgent ? "bg-[rgba(239,68,68,.12)] text-[var(--destructive)]" : active ? "bg-[var(--accent)] text-[var(--accent-foreground)]" : "bg-[var(--card)]/60"}">${n}</span>
+          </button>`;
+        })}</div>`;
+
+        var bodyRows;
+        if (rows.length === 0) {
+          bodyRows = '<tr class="' + cn(T.tr, "hover:bg-transparent") + '">' + ui.td(
+            '<div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center mb-3 mx-auto">' + CRM.icon("HandCoins", "w-5 h-5 text-[var(--primary)]") + "</div>" +
+            '<p class="font-semibold m-0">Nobody at this stage</p>', "py-16 text-center", 'colspan="7"') + "</tr>";
+        } else {
+          bodyRows = rows.map(function (x) {
+            var c = x.c, s = x.s;
+            var sub = C.subscriptionLabel(c.subscription, bundles, plans);
+            var stageLabel = B.STAGES.find(function (y) { return y.id === s.stage; }).label;
+            var lastMsg = s.lastStep
+              ? '<div class="font-medium flex items-center gap-1.5">' + CRM.esc(s.lastStep.type) +
+                (s.lastStep.emailTemplate ? CRM.icon("Mail", "w-3.5 h-3.5 text-[var(--muted-foreground)]", { "aria-label": "Email", "aria-hidden": "false" }) : "") +
+                (s.lastStep.smsTemplate ? CRM.icon("MessageSquare", "w-3.5 h-3.5 text-[var(--muted-foreground)]", { "aria-label": "SMS", "aria-hidden": "false" }) : "") + "</div>" +
+                '<div class="text-[0.8rem] text-[var(--muted-foreground)]">' + (s.lastStepAt ? CRM.esc(fmt.formatRelative(s.lastStepAt)) : "") + "</div>"
+              : '<span class="text-[var(--muted-foreground)]">None yet</span>';
+            return '<tr data-cicod="' + CRM.esc(c.cicod) + '" class="' + cn(T.tr, "cursor-pointer group") + '">' +
+              ui.td(html`<div class="font-semibold group-hover:text-[var(--primary)] transition-colors">${c.company}</div><div class="text-[0.8rem] text-[var(--muted-foreground)]"><span class="font-mono">#${c.cicod}</span> · ${c.contacts[0] && c.contacts[0].name}</div>`, "whitespace-nowrap") +
+              ui.td(html`<div class="font-medium">${sub.name}</div><div class="text-[0.8rem] text-[var(--muted-foreground)]">${sub.group} · ${fmt.formatMoney(C.monthlyValue(c, bundles, plans))}/mo</div>`, "whitespace-nowrap") +
+              ui.td(html`<div class="font-medium ${s.daysPastDue > 0 ? "text-[var(--destructive)]" : ""}">${fmt.formatDate(c.subscription.renewsAt)}</div><div class="text-[0.8rem] text-[var(--muted-foreground)]">${fmt.formatRelative(c.subscription.renewsAt)}</div>`, "whitespace-nowrap") +
+              ui.td(ui.statusBadge(s.stage, stageLabel) +
+                (s.policy ? '<div class="text-[0.75rem] text-[var(--muted-foreground)] mt-1">' + CRM.esc(s.policy.name) + "</div>" : "") +
+                (s.pause ? '<div class="text-[0.75rem] text-[var(--muted-foreground)] mt-1">' + CRM.esc(s.pause.reason) + "</div>" : ""), "whitespace-nowrap") +
+              ui.td(lastMsg, "whitespace-nowrap text-[0.85rem]") +
+              ui.td(CRM.esc(s.next), "whitespace-nowrap text-[0.85rem] font-semibold " + (s.stage === "ready_to_suspend" || s.stage === "no_policy" ? "text-[var(--destructive)]" : "")) +
+              ui.actionsTd(BA.collectionActionsTrigger(c)) +
+              "</tr>";
+          }).join("");
+        }
+
+        out += '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm flex flex-col">' +
+          '<div class="p-6 flex items-end justify-between gap-4 flex-wrap border-b border-[var(--border)]"><div class="flex items-end gap-4">' +
+          '<div class="flex flex-col gap-1.5"><label for="col-search" class="text-[0.85rem] font-bold">Global Search</label><div class="relative w-[280px]">' +
+          CRM.icon("Search", "absolute left-3 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-[var(--muted-foreground)]") +
+          '<input id="col-search" type="search" value="' + CRM.esc(query) + '" placeholder="Customer, CICOD # or contact" class="w-full h-[2.8rem] pl-10 pr-4 rounded-[8px] border-[1.5px] border-[var(--input)] bg-[var(--card)] text-[0.95rem] focus:outline-none focus:border-[var(--ring)]" /></div></div>' +
+          '<div class="flex flex-col gap-1.5"><span class="text-[0.85rem] font-bold">Policy</span>' +
+          ui.select({ ariaLabel: "Policy", value: policyFilter, options: ["All policies"].concat(policies.map(function (p) { return p.name; }), ["No policy"]), cls: "w-[200px] h-[2.8rem]", attrs: "data-policy" }) + "</div>" +
+          "</div>" +
+          '<div class="text-right"><div class="text-[0.75rem] font-bold text-[var(--muted-foreground)] uppercase tracking-wider">Overdue in this view</div>' +
+          '<div class="font-heading font-extrabold text-[1.3rem]">' + CRM.esc(fmt.formatMoney(overdueValue)) + '<span class="text-[0.8rem] font-medium text-[var(--muted-foreground)]">/month</span></div></div>' +
+          "</div>" +
+          '<div class="w-full overflow-x-auto"><div class="' + T.wrap + '"><table class="' + cn(T.table, "min-w-full border-none shadow-none rounded-none") + '">' +
+          '<thead class="' + T.thead + '"><tr class="' + cn(T.tr, "hover:bg-transparent") + '">' +
+          ["Customer", "Bundle / Plan", "Due", "Stage", "Last message", "Next"].map(function (h) { return ui.th(h, "whitespace-nowrap"); }).join("") + ui.actionsTh() + "</tr></thead>" +
+          '<tbody class="' + T.tbody + '">' + bodyRows + "</tbody></table></div></div></div>";
+
+        CRM.render(root, out);
+      }
+
+      function findRow(cicod) { return view.rows.find(function (x) { return x.c.cicod === cicod; }); }
+
+      root.addEventListener("input", function (e) { if (e.target.id === "col-search") { state.query = e.target.value; render(); } });
+      root.addEventListener("crm:select", function (e) { if (e.target.closest("[data-policy]")) setParam("policy", e.detail.value); });
+      root.addEventListener("click", function (e) {
+        var t;
+        if ((t = e.target.closest("[data-collection-actions]"))) {
+          var x = findRow(t.getAttribute("data-collection-actions"));
+          if (x) BA.openCollectionActions(t, x.c, x.s);
+          return;
+        }
+        if (e.crmStop) return;
+        if ((t = e.target.closest("tr[data-cicod]"))) { CRM.go("/crm/customer-mgt/customers/" + t.getAttribute("data-cicod") + "?tab=billing"); return; }
+        if ((t = e.target.closest("[data-stage]"))) { setParam("stage", t.getAttribute("data-stage")); return; }
+        if (e.target.closest("[data-bulk]")) {
+          var targets = view.bulkTargets;
+          ui.confirm({
+            icon: "Send",
+            title: "Send a reminder to " + targets.length + " customer" + (targets.length === 1 ? "" : "s") + "?",
+            description: "Each primary contact gets the reminder by email and SMS. Paused customers are skipped.",
+            impact: targets.slice(0, 5).map(function (y) { return y.c.company; }).concat(targets.length > 5 ? ["and " + (targets.length - 5) + " more"] : []),
+            confirmLabel: "Send reminders",
+          }).then(function (r) {
+            if (!r) return;
+            targets.forEach(function (y) { B.sendReminder(y.c); });
+            CRM.toast.success("Reminder sent to " + targets.length + " customers");
+          });
+        }
+      });
+
+      CRM.watch([C.customersStore, B.policiesStore, B.pausesStore, K.plansStore, K.bundlesStore], render);
+    });
+  </script>
+</body>
+</html>

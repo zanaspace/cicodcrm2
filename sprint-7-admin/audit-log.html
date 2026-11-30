@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Audit log · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/editor.js"></script>
+  <script src="../assets/js/shared/settings-shared.js"></script>
+</head>
+<!-- Next.js: src/app/crm/settings/audit/page.tsx -> src/app/crm/settings/components/AuditView.tsx  (route "/crm/settings/audit"; ?person=me filters to you) -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/settings/audit">
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, raw = CRM.raw, esc = CRM.esc, ui = CRM.ui, cn = CRM.cn, T = CRM.ui.T, fmt = CRM.fmt;
+      var S = CRM.lib("mock/settings"), SH = CRM.settingsShared;
+
+      var ANY_AREA = "All areas";
+      var ANY_PERSON = "Everyone";
+      var AREAS = ["Users", "Roles", "Profile", "Reference data", "API keys", "Notifications"];
+
+      /** Read-only: the log has no row actions, so there is no ⋯ column. */
+      var state = { query: "", area: ANY_AREA, person: CRM.query().get("person") === "me" ? fmt.CURRENT_USER : ANY_PERSON, page: 1, pageSize: 10 };
+
+      function filteredRows() {
+        var log = S.useAudit();
+        var q = state.query.trim().toLowerCase();
+        return log.filter(function (a) {
+          return (state.area === ANY_AREA || a.area === state.area) && (state.person === ANY_PERSON || a.actor === state.person) &&
+            (!q || (a.action + " " + a.target + " " + (a.detail || "")).toLowerCase().indexOf(q) >= 0);
+        });
+      }
+
+      function render() {
+        var log = S.useAudit();
+        var people = Array.from(new Set(log.map(function (a) { return a.actor; }))).sort();
+        var rows = filteredRows();
+        var pageRows = rows.slice((state.page - 1) * state.pageSize, state.page * state.pageSize);
+        var filtered = !!state.query.trim() || state.area !== ANY_AREA || state.person !== ANY_PERSON;
+
+        var out = ui.pageHeader("Audit log", "Every change made in Settings: who did it, to what, and when. Entries can't be edited or deleted.",
+          ui.button("Export CSV", { variant: "outline", icon: "Download", disabled: !rows.length, attrs: 'data-action="export"' }));
+
+        var body = pageRows.length === 0
+          ? '<tr class="' + cn(T.tr, "hover:bg-transparent") + '"><td colspan="5" class="' + cn(T.td, "py-16 text-center") + '">' +
+            '<div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center mb-3 mx-auto">' + CRM.icon("History", "w-5 h-5 text-[var(--primary)]") + "</div>" +
+            '<p class="font-semibold m-0">No changes match</p></td></tr>'
+          : pageRows.map(function (a) {
+            return '<tr class="' + T.tr + '">' +
+              ui.td(esc(SH.dateTime(a.at)), "whitespace-nowrap text-[0.85rem]") +
+              ui.td('<span class="flex items-center gap-2.5">' + SH.avatar(a.actor) + '<span class="text-[0.88rem] font-medium">' + esc(a.actor) + "</span></span>", "whitespace-nowrap") +
+              ui.td(ui.badge(esc(a.area), "muted")) +
+              ui.td("<b>" + esc(a.action) + "</b> · " + esc(a.target), "text-[0.88rem]") +
+              ui.td(esc(a.detail != null ? a.detail : "—"), "text-[0.85rem] text-[var(--muted-foreground)] max-w-[380px]") +
+              "</tr>";
+          }).join("");
+
+        out += html`<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm flex flex-col">
+          <div class="p-6 flex items-end gap-4 flex-wrap border-b border-[var(--border)]">
+            ${raw(SH.searchBox({ id: "audit-search", value: state.query, placeholder: "Action, record or detail" }))}
+            <div class="flex flex-col gap-1.5"><span class="text-[0.85rem] font-bold">Area</span>${raw(ui.select({ ariaLabel: "Area", value: state.area, options: [ANY_AREA].concat(AREAS), cls: "w-[200px] h-[2.8rem]", attrs: "data-area" }))}</div>
+            <div class="flex flex-col gap-1.5"><span class="text-[0.85rem] font-bold">Person</span>${raw(ui.select({ ariaLabel: "Person", value: state.person, options: [ANY_PERSON].concat(people), cls: "w-[220px] h-[2.8rem]", attrs: "data-person" }))}</div>
+            ${filtered ? raw('<button type="button" data-action="clear" class="h-[2.8rem] px-2 text-[0.85rem] font-semibold text-[var(--primary)] flex items-center gap-1">' + CRM.icon("X", "w-4 h-4") + " Clear filters</button>") : ""}
+          </div>
+          <div class="w-full overflow-x-auto">
+            <div class="${T.wrap}"><table class="${cn(T.table, "min-w-full border-none shadow-none rounded-none")}">
+              <thead class="${T.thead}"><tr class="${cn(T.tr, "hover:bg-transparent")}">${["When", "Who", "Area", "What happened", "Details"].map(function (h) { return raw(ui.th(esc(h), "whitespace-nowrap")); })}</tr></thead>
+              <tbody class="${T.tbody}">${raw(body)}</tbody>
+            </table></div>
+          </div>
+          ${raw(ui.pagination({ page: state.page, pageSize: state.pageSize, total: rows.length }))}
+        </div>`;
+
+        CRM.render(root, out);
+      }
+
+      function exportCsv() {
+        var rows = filteredRows();
+        var q = function (s) { return '"' + s.replace(/"/g, '""') + '"'; };
+        var csv = ["When,Who,Area,Action,Record,Details"].concat(rows.map(function (a) {
+          return [SH.dateTime(a.at), a.actor, a.area, a.action, a.target, a.detail || ""].map(q).join(",");
+        })).join("\n");
+        var url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+        var link = document.createElement("a"); link.href = url; link.download = "crm-audit-log.csv"; link.click(); URL.revokeObjectURL(url);
+        CRM.toast.success("Exported " + rows.length + " entries");
+      }
+
+      root.addEventListener("click", function (e) {
+        var t;
+        if ((t = e.target.closest("[data-page-go]"))) { state.page = +t.getAttribute("data-page-go"); render(); return; }
+        if ((t = e.target.closest("[data-action]"))) {
+          var a = t.getAttribute("data-action");
+          if (a === "export") exportCsv();
+          else if (a === "clear") { state.query = ""; state.area = ANY_AREA; state.person = ANY_PERSON; state.page = 1; render(); }
+        }
+      });
+      root.addEventListener("input", function (e) { if (e.target.id === "audit-search") { state.query = e.target.value; state.page = 1; render(); } });
+      root.addEventListener("crm:select", function (e) {
+        if (e.target.closest("[data-area]")) { state.area = e.detail.value; state.page = 1; }
+        else if (e.target.closest("[data-person]")) { state.person = e.detail.value; state.page = 1; }
+        else if (e.target.closest("[data-page-size]")) { state.pageSize = +e.detail.value; state.page = 1; }
+        else return;
+        render();
+      });
+
+      CRM.watch([S.auditStore], render);
+    });
+  </script>
+</body>
+</html>

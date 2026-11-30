@@ -1,0 +1,1614 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CICOD CRM · Enterprise UI Style Guide & Design System</title>
+  
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800&family=Inter:wght@400;450;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  
+  <!-- Direct reference to canonical CICOD Application UI tokens -->
+  <link rel="stylesheet" href="cicod-app-tokens.css">
+  <script src="https://unpkg.com/feather-icons"></script>
+
+  <style>
+    /* -------------------------------------------------------------------
+       Direct Token Aliases & Fallbacks matching cicod-app-tokens.css
+       Scope: CICOD CRM Application Cockpit
+       Primary interactive: Navy Ink (--accent: #0C1A2E)
+       Surfaces: Clean White (--surface: #FFFFFF) on Cool Canvas (--bg: #F6F7F9)
+       Brand Whisper: Amber (--brand: #F2A93B) in 5 exact touchpoints
+    -------------------------------------------------------------------- */
+    :root {
+      /* Backward-compatible aliases mapped 1:1 to cicod-app-tokens.css */
+      --background: var(--bg);
+      --foreground: var(--text);
+      --card: var(--surface);
+      --card-foreground: var(--text);
+      --popover: var(--surface);
+      --popover-foreground: var(--text);
+      --primary: var(--accent);
+      --primary-foreground: #FFFFFF;
+      --primary-hover: var(--accent-h);
+      --border: var(--line);
+      --border-subtle: var(--line-2);
+      --muted: var(--line-2);
+      --muted-foreground: var(--text-soft);
+      --ring: var(--accent);
+      --radius: var(--r);
+      --radius-sm: var(--r-sm);
+      --radius-lg: var(--r-lg);
+
+      /* Semantic status mappings from cicod-app-tokens.css */
+      --success: var(--ok);
+      --success-soft: var(--ok-s);
+      --warning: var(--brand);
+      --warning-soft: var(--warn-s);
+      --info-soft: var(--info-s);
+      --purple: var(--pick);
+      --purple-soft: var(--pick-s);
+      --destructive: var(--bad);
+      --destructive-soft: var(--bad-s);
+
+      --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+      --font-heading: 'Sora', sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+    }
+
+    /* Reset & Baseline */
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { font-size: 15px; scroll-behavior: smooth; }
+    body {
+      font-family: var(--font-sans);
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      transition: background-color 0.25s ease, color 0.25s ease;
+    }
+    
+    ::selection { background: var(--brand); color: #0C1A2E; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    .container { max-width: 1200px; margin: 0 auto; padding: 48px 32px 100px; }
+    
+    .section { margin-bottom: 60px; padding-bottom: 48px; border-bottom: 1px solid var(--line); }
+    .section:last-child { border-bottom: none; }
+
+    h1, h2, h3, h4, h5 { font-family: var(--font-heading); font-weight: 700; margin-bottom: 0.5em; color: var(--text); letter-spacing: -0.02em; }
+    h1 { font-size: 2.4rem; margin-bottom: 12px; font-weight: 800; }
+    h2 { font-size: 1.7rem; margin-bottom: 20px; display: flex; align-items: center; gap: 10px; font-weight: 800; }
+    h3 { font-size: 1.3rem; margin-bottom: 12px; font-weight: 700; }
+    p { margin-bottom: 1rem; color: var(--text-soft); font-size: 0.95rem; }
+    code { font-family: var(--font-mono); font-size: 0.82rem; background: var(--accent-soft); color: var(--accent); padding: 2px 6px; border-radius: 4px; }
+    html[data-theme="dark"] code { color: #EAF0F7; background: rgba(255,255,255,0.08); }
+
+    /* Top Floating Controls (Theme + Multi-Currency) */
+    .floating-bar {
+      position: fixed;
+      top: 20px;
+      right: 24px;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--r-sm);
+      padding: 6px;
+      box-shadow: var(--shadow);
+    }
+    .ctrl-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: transparent;
+      border: 1px solid transparent;
+      padding: 7px 12px;
+      border-radius: 6px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      font-family: var(--font-heading);
+      color: var(--text);
+      cursor: pointer;
+      transition: all 0.18s;
+    }
+    .ctrl-btn:hover { background: var(--accent-soft); }
+    .cur-menu {
+      position: absolute;
+      top: calc(100% + 6px);
+      right: 0;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--r-sm);
+      padding: 6px;
+      box-shadow: var(--shadow-pop);
+      display: none;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 175px;
+      z-index: 110;
+    }
+    .cur-menu.open { display: flex; animation: drop-in 0.15s ease-out; }
+    .cur-item {
+      padding: 8px 12px;
+      border-radius: 5px;
+      background: transparent;
+      border: none;
+      text-align: left;
+      font-size: 0.85rem;
+      font-weight: 500;
+      font-family: var(--font-sans);
+      color: var(--text);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .cur-item:hover { background: var(--accent-soft); }
+    .cur-item.active { background: rgba(242,169,59,.15); color: var(--brand-deep); font-weight: 700; }
+    @keyframes drop-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* Card System */
+    .card { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--r); padding: 24px; box-shadow: var(--shadow); }
+    .interactive-card { transition: transform 0.18s var(--ease), box-shadow 0.18s var(--ease), border-color 0.18s var(--ease); }
+    .interactive-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-pop); border-color: var(--line-2); }
+
+    /* Design Register Callout */
+    .register-callout {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-left: 4px solid var(--accent);
+      border-radius: var(--r);
+      padding: 22px 26px;
+      margin-bottom: 32px;
+      box-shadow: var(--shadow);
+    }
+    .register-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 99px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 0.72rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 10px;
+    }
+    html[data-theme="dark"] .register-tag { color: #FFFFFF; background: rgba(255,255,255,0.12); }
+    .whisper-pills {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .whisper-pill {
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: var(--r-sm);
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    /* 1. Brand Swatches Grid (Directly displaying tokens from cicod-app-tokens.css) */
+    .color-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+    .swatch-color { height: 100px; width: 100%; border-radius: var(--r) var(--r) 0 0; position: relative; }
+    .swatch-info { padding: 16px; border: 1px solid var(--line); border-top: none; border-radius: 0 0 var(--r) var(--r); background: var(--surface); color: var(--text); }
+    .swatch-info h4 { font-size: 0.95rem; margin-bottom: 2px; }
+    .swatch-info code { display: block; margin-top: 4px; font-size: 0.78rem; }
+    .swatch-info .hex-badge { font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-mute); margin-top: 4px; display: inline-block; }
+
+    /* Flex Utilities */
+    .flex { display: flex; }
+    .flex-col { flex-direction: column; }
+    .items-center { align-items: center; }
+    .justify-between { justify-content: space-between; }
+    .gap-4 { gap: 1rem; }
+    .gap-3 { gap: 0.75rem; }
+    .gap-2 { gap: 0.5rem; }
+    .flex-wrap { flex-wrap: wrap; }
+    .mb-4 { margin-bottom: 1rem; }
+    .mb-2 { margin-bottom: 0.5rem; }
+
+    /* 2. Buttons & CTAs (Navy Primary: --accent!) */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 0.62rem 1.25rem;
+      font-size: 0.92rem;
+      font-weight: 600;
+      font-family: var(--font-heading);
+      border-radius: calc(var(--r) - 4px);
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: all 0.18s var(--ease);
+      white-space: nowrap;
+    }
+    .btn:active { transform: scale(0.98); }
+    /* Primary action IS NAVY (--accent) */
+    .btn-primary { background: var(--accent); color: #FFFFFF; border-color: var(--accent); }
+    .btn-primary:hover { opacity: 0.92; background: var(--accent-h); }
+    .btn-secondary { background: var(--surface-2); color: var(--text); border-color: var(--line); }
+    .btn-secondary:hover { background: var(--line-2); }
+    .btn-outline { background: transparent; color: var(--text); border-color: var(--line); }
+    .btn-outline:hover { background: var(--accent-soft); border-color: var(--line); }
+    .btn-ghost { background: transparent; color: var(--text); }
+    .btn-ghost:hover { background: var(--accent-soft); }
+    .btn-destructive { background: var(--bad); color: #FFFFFF; }
+    .btn-destructive:hover { opacity: 0.9; }
+    .btn-sm { padding: 0.45rem 0.9rem; font-size: 0.82rem; }
+    .btn-lg { padding: 0.8rem 1.6rem; font-size: 1.05rem; }
+
+    /* 3. Forms & Inputs */
+    .form-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; width: 100%; max-width: 420px; }
+    .label { font-size: 0.85rem; font-weight: 600; color: var(--text); }
+    .input {
+      display: flex;
+      height: 2.8rem;
+      width: 100%;
+      border-radius: calc(var(--r) - 4px);
+      border: 1.5px solid var(--line);
+      background-color: var(--surface);
+      padding: 0.5rem 0.85rem;
+      font-size: 0.95rem;
+      color: var(--text);
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    
+    .custom-select { position: relative; width: 100%; user-select: none; }
+    .custom-select-trigger {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 2.8rem;
+      width: 100%;
+      border-radius: calc(var(--r) - 4px);
+      border: 1.5px solid var(--line);
+      background-color: var(--surface);
+      padding: 0.5rem 0.85rem;
+      font-size: 0.95rem;
+      color: var(--text);
+      cursor: pointer;
+      transition: border-color 0.2s;
+    }
+    .custom-select:focus, .custom-select.open .custom-select-trigger { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .custom-select-options {
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 0;
+      width: 100%;
+      max-height: 220px;
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: calc(var(--r) - 4px);
+      box-shadow: var(--shadow-pop);
+      z-index: 50;
+      display: none;
+      padding: 4px;
+    }
+    .custom-select.open .custom-select-options { display: block; animation: select-in 0.15s ease-out; }
+    .custom-select-option { padding: 9px 12px; font-size: 0.92rem; color: var(--text); cursor: pointer; border-radius: calc(var(--r) - 6px); transition: background 0.15s; }
+    .custom-select-option:hover { background: var(--accent-soft); }
+    .custom-select-option.selected { font-weight: 700; background: var(--warn-s); color: var(--warn); }
+    @keyframes select-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+    
+    .field-underline {
+      border: none;
+      border-bottom: 1.5px solid var(--line);
+      border-radius: 0;
+      background: transparent;
+      padding: 0.6rem 0;
+      width: 100%;
+      max-width: 420px;
+      font-size: 0.95rem;
+      color: var(--text);
+      transition: border-color 0.2s;
+    }
+    .field-underline:focus { outline: none; border-bottom: 2px solid var(--accent); }
+    
+    .search-wrapper { position: relative; max-width: 420px; width: 100%; }
+    .search-input { padding-left: 2.6rem; border-radius: calc(var(--r) - 4px); border: 1.5px solid var(--line); background: var(--surface); height: 2.8rem; width: 100%; color: var(--text); }
+    .search-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .search-icon { position: absolute; left: 0.85rem; top: 50%; transform: translateY(-50%); color: var(--text-mute); width: 18px; }
+    
+    .checkbox-group { display: flex; align-items: center; gap: 9px; margin-bottom: 8px; }
+    .checkbox-group input[type="checkbox"], .checkbox-group input[type="radio"] { width: 1.15rem; height: 1.15rem; accent-color: var(--accent); cursor: pointer; }
+    .checkbox-group label { font-size: 0.9rem; color: var(--text); cursor: pointer; font-weight: 500; }
+
+    /* 4. Badges & Semantic Status Pills */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      font-family: var(--font-heading);
+      border-radius: 9999px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .badge-primary { background: var(--accent); color: #FFFFFF; }
+    .badge-success { background: var(--ok-s); color: var(--ok); }
+    .badge-warning { background: var(--warn-s); color: var(--warn); }
+    .badge-destructive { background: var(--bad-s); color: var(--bad); }
+    .badge-info { background: var(--info-s); color: var(--info); }
+    .badge-purple { background: var(--pick-s); color: var(--pick); }
+    .badge-secondary { background: var(--line-2); color: var(--text-mute); }
+    .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+    /* Health Score Indicators */
+    .health-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+    .health-dot { width: 8px; height: 8px; border-radius: 50%; }
+
+    /* 5. Enterprise Data Table */
+    .table-container { width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); box-shadow: var(--shadow); }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th {
+      padding: 16px 22px;
+      font-weight: 700;
+      font-family: var(--font-heading);
+      font-size: 0.78rem;
+      color: var(--text-mute);
+      border-bottom: 1px solid var(--line);
+      background: var(--bg);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    td { padding: 16px 22px; font-size: 0.92rem; color: var(--text); border-bottom: 1px solid var(--line); }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background-color: var(--accent-soft); }
+    .col-num { font-family: var(--font-heading); font-weight: 700; }
+
+    /* 6. Loaders & Skeletons */
+    .loader { width: 24px; height: 24px; border: 3px solid var(--line-2); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.9s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .skeleton { background: linear-gradient(90deg, var(--line-2), var(--surface), var(--line-2)); background-size: 200% 100%; animation: skeleton-load 1.5s infinite linear; border-radius: calc(var(--r) - 4px); }
+    @keyframes skeleton-load { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+    /* 7. Command KPI Metric Tiles (CRM Specialty) */
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; margin-bottom: 24px; }
+    .kpi-tile {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--r);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      cursor: pointer;
+      box-shadow: var(--shadow);
+    }
+    .kpi-tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-pop); border-color: var(--line-2); }
+    .kpi-header { display: flex; align-items: center; justify-content: space-between; }
+    .kpi-icon-box { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; }
+    .kpi-num { font-family: var(--font-heading); font-size: 2.1rem; font-weight: 800; letter-spacing: -0.03em; color: var(--text); line-height: 1.1; }
+    .kpi-meta { display: flex; align-items: center; justify-content: space-between; font-size: 0.82rem; color: var(--text-soft); }
+    .trend-up { color: var(--ok); font-weight: 700; }
+    .trend-warn { color: var(--warn); font-weight: 700; }
+
+    /* 8. Dual Sidebar Layout Mockup (3-Pane Shell) */
+    .layout-mock {
+      display: flex;
+      height: 560px;
+      border: 1px solid var(--line);
+      border-radius: var(--r);
+      overflow: hidden;
+      box-shadow: var(--shadow-pop);
+    }
+    /* 1. Global App Rail (76px) */
+    .sidebar-global-mock {
+      width: 72px;
+      background-color: var(--surface);
+      border-right: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px 0;
+      gap: 14px;
+      z-index: 10;
+    }
+    .hub-tile-mock {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      background: var(--bg);
+      border: 1px solid var(--line);
+      display: grid;
+      place-items: center;
+      font-family: var(--font-heading);
+      font-weight: 800;
+      font-size: 0.8rem;
+      color: var(--text-mute);
+      cursor: pointer;
+      position: relative;
+      transition: all 0.2s;
+    }
+    .hub-tile-mock:hover { background: var(--accent-soft); color: var(--text); }
+    .hub-tile-mock.active {
+      background: var(--accent);
+      color: #FFFFFF;
+      border-color: var(--accent);
+    }
+    /* The Amber Rail Current App Bar (Whisper Touchpoint #2) */
+    .hub-tile-mock.active::before {
+      content: "";
+      position: absolute;
+      left: -16px;
+      top: 6px;
+      bottom: 6px;
+      width: 3.5px;
+      border-radius: 0 4px 4px 0;
+      background: var(--brand);
+    }
+
+    /* 2. Context Navigation Sidebar (248px) */
+    .sidebar-context-mock {
+      width: 250px;
+      background-color: var(--sidebar);
+      color: var(--sb-text);
+      border-right: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+    }
+    .brand-mock {
+      height: 66px;
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      border-bottom: 1px solid var(--line);
+    }
+    .brand-mock .mark-badge {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: var(--brand); /* Amber Monogram Mark (Whisper Touchpoint #1) */
+      color: #0C1A2E;
+      font-family: var(--font-heading);
+      font-weight: 800;
+      display: grid;
+      place-items: center;
+      font-size: 0.85rem;
+    }
+    .brand-mock .app-title { font-family: var(--font-heading); font-weight: 800; font-size: 1.05rem; color: var(--sb-strong); }
+
+    .nav-list-mock { padding: 14px 10px; list-style: none; flex: 1; overflow-y: auto; }
+    .nav-section-title-mock { font-family: var(--font-sans); font-size: 0.72rem; color: var(--text-mute); padding: 12px 10px 6px; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em; }
+    .nav-item-mock { margin-bottom: 2px; }
+    .nav-link-mock {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 12px;
+      border-radius: 8px;
+      color: var(--sb-text);
+      text-decoration: none;
+      font-weight: 500;
+      font-size: 0.9rem;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+    .nav-link-mock:hover { background-color: var(--sb-hover); color: var(--sb-strong); }
+    .nav-link-mock.active {
+      background-color: var(--sb-active);
+      color: var(--sb-strong);
+      font-weight: 700;
+      font-family: var(--font-heading);
+    }
+    /* Foliage Indicator Dot (Whisper Touchpoint #3) */
+    .nav-foliage-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--brand);
+      margin-left: auto;
+      margin-right: 4px;
+    }
+    .nav-link-left-mock { display: flex; align-items: center; gap: 10px; }
+    .nav-link-left-mock svg { width: 17px; height: 17px; }
+
+    /* 3. Main Mock Content Canvas */
+    .mock-main { flex: 1; display: flex; flex-direction: column; background: var(--bg); }
+    .mock-header {
+      height: 66px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      padding: 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .mock-body { padding: 28px; flex: 1; overflow-y: auto; }
+
+    /* 9. Tabs & Navigation */
+    .tabs-list { display: inline-flex; background: var(--line-2); padding: 5px; border-radius: calc(var(--r) - 2px); gap: 4px; margin-bottom: 18px; }
+    .tabs-trigger { padding: 8px 18px; border-radius: calc(var(--r) - 5px); font-size: 0.88rem; font-weight: 600; font-family: var(--font-heading); cursor: pointer; color: var(--text-soft); transition: all 0.18s; }
+    .tabs-trigger.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+
+    /* 10. Alerts & Callouts */
+    .alert { display: flex; gap: 16px; padding: 18px 22px; border-radius: var(--r); border: 1px solid var(--line); background: var(--surface); margin-bottom: 16px; box-shadow: var(--shadow); }
+    .alert-info { border-left: 4px solid var(--info); }
+    .alert-info svg { color: var(--info); }
+    .alert-warning { border-left: 4px solid var(--warn); }
+    .alert-warning svg { color: var(--warn); }
+    .alert-destructive { border-left: 4px solid var(--bad); background: var(--bad-s); }
+    .alert-destructive svg { color: var(--bad); }
+    .alert-success { border-left: 4px solid var(--ok); }
+    .alert-success svg { color: var(--ok); }
+    .alert-title { font-weight: 700; font-family: var(--font-heading); margin-bottom: 2px; font-size: 0.96rem; color: var(--text); }
+    .alert-desc { font-size: 0.88rem; color: var(--text-soft); margin: 0; }
+
+    /* 11. Avatars & Switches */
+    .avatar { width: 42px; height: 42px; border-radius: 50%; overflow: hidden; background: var(--line-2); display: flex; align-items: center; justify-content: center; font-weight: 700; font-family: var(--font-heading); font-size: 0.92rem; color: var(--text-soft); border: 2px solid var(--surface); }
+    .avatar img { width: 100%; height: 100%; object-fit: cover; }
+    
+    .switch { position: relative; width: 48px; height: 26px; background: var(--line); border-radius: 9999px; cursor: pointer; transition: background 0.2s; }
+    .switch.on { background: var(--accent); }
+    .switch-thumb { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; background: #FFF; border-radius: 50%; transition: transform 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
+    .switch.on .switch-thumb { transform: translateX(22px); }
+
+    /* 12. Modals & Dialogs Demo */
+    .modal-stage {
+      position: relative;
+      min-height: 440px;
+      background: radial-gradient(var(--line) 1.5px, transparent 1.5px);
+      background-size: 20px 20px;
+      border-radius: var(--r);
+      border: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 32px;
+      overflow: hidden;
+    }
+    .modal-overlay { position: absolute; inset: 0; background: rgba(12, 26, 46, 0.55); backdrop-filter: blur(4px); }
+    .modal-box {
+      position: relative;
+      width: 100%;
+      max-width: 480px;
+      background: var(--surface);
+      border-radius: calc(var(--r) + 2px);
+      box-shadow: var(--shadow-pop);
+      border: 1px solid var(--line);
+      overflow: hidden;
+      z-index: 10;
+      animation: modal-in 0.25s var(--ease);
+    }
+    @keyframes modal-in {
+      from { opacity: 0; transform: translateY(12px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .modal-head { padding: 20px 24px 16px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: flex-start; }
+    .modal-body { padding: 24px; }
+    .modal-foot { padding: 16px 24px; border-top: 1px solid var(--line); background: var(--bg); display: flex; justify-content: flex-end; gap: 12px; }
+
+    /* 13. Pagination */
+    .pagination { display: inline-flex; align-items: center; gap: 4px; }
+    .page-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 36px;
+      height: 36px;
+      padding: 0 8px;
+      border-radius: calc(var(--r) - 5px);
+      font-size: 0.85rem;
+      font-weight: 500;
+      font-family: var(--font-heading);
+      color: var(--text);
+      border: 1px solid transparent;
+      background: transparent;
+      cursor: pointer;
+      transition: all 0.18s;
+    }
+    .page-btn:hover:not(:disabled) { background: var(--accent-soft); }
+    .page-btn.active { border-color: var(--line); background: var(--surface); box-shadow: var(--shadow); font-weight: 800; color: var(--accent); }
+    .page-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .page-dots { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 36px; color: var(--text-mute); }
+
+    /* Toast Notification */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(90px);
+      background: var(--accent);
+      color: #FFFFFF;
+      padding: 10px 22px;
+      border-radius: 99px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      box-shadow: var(--shadow-pop);
+      z-index: 200;
+      transition: transform 0.22s var(--ease);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      pointer-events: none;
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); }
+    .toast svg { width: 16px; height: 16px; color: var(--brand); }
+
+    /* Responsive */
+    @media (max-width: 860px) {
+      .layout-mock { flex-direction: column; height: auto; }
+      .sidebar-global-mock { width: 100%; flex-direction: row; justify-content: center; height: 56px; border-right: none; border-bottom: 1px solid var(--line); }
+      .sidebar-context-mock { width: 100%; }
+      .container { padding: 24px 16px; }
+      .floating-bar { top: 12px; right: 12px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Floating Controls Bar (Theme Toggle + Multi-Currency Switcher) -->
+  <div class="floating-bar">
+    <!-- Currency Switcher Trigger -->
+    <div style="position:relative;">
+      <button class="ctrl-btn" id="btnCur" onclick="toggleCurrencyMenu()">
+        <span id="curLabel">£ GBP</span>
+        <i data-feather="chevron-down" style="width:14px;height:14px;"></i>
+      </button>
+      <div class="cur-menu" id="curMenu">
+        <button class="cur-item active" onclick="setCurrency('£','GBP')"><span>£ GBP</span> <small>United Kingdom</small></button>
+        <button class="cur-item" onclick="setCurrency('$','USD')"><span>$ USD</span> <small>Americas</small></button>
+        <button class="cur-item" onclick="setCurrency('€','EUR')"><span>€ EUR</span> <small>Eurozone</small></button>
+        <button class="cur-item" onclick="setCurrency('₦','NGN')"><span>₦ NGN</span> <small>Nigeria</small></button>
+      </div>
+    </div>
+
+    <div style="width:1px;height:20px;background:var(--line);"></div>
+
+    <!-- Dark Mode Toggle Button (Switches [data-theme="dark"] per cicod-app-tokens.css) -->
+    <button class="ctrl-btn" onclick="toggleDarkMode()">
+      <i data-feather="moon" id="themeIcon" style="width:15px;height:15px;"></i>
+      <span id="themeLabel">Dark Mode</span>
+    </button>
+  </div>
+
+  <div class="container">
+    
+    <!-- Header -->
+    <div style="margin-bottom: 28px;">
+      <div style="display:inline-flex;align-items:center;gap:8px;padding:4px 12px;background:var(--accent-soft);color:var(--accent);border-radius:99px;font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:12px;">
+        Tokens: cicod-app-tokens.css · v2.0
+      </div>
+      <h1>CICOD CRM Style Guide</h1>
+      <p style="font-size: 1.05rem; max-width: 860px;">
+        Enterprise UI component specification and production token reference for the CICOD CRM Cockpit. 
+        Bound directly to <a href="cicod-app-tokens.css" style="color:var(--brand-deep);text-decoration:none;font-weight:600;">cicod-app-tokens.css</a>, implementing the <strong>Navy-forward, white chrome</strong> architectural register with <strong>amber brand whispers</strong> and multi-currency support.
+      </p>
+    </div>
+
+    <!-- Design Register & 5 Amber Touchpoints Callout -->
+    <div class="register-callout">
+      <span class="register-tag">Enterprise Visual Register</span>
+      <h3 style="margin-bottom: 6px;">Navy-Forward, White Chrome Enterprise System</h3>
+      <p style="margin-bottom: 0;">
+        Primary interactive elements are <strong>Navy Ink</strong> (<code>--accent: #0C1A2E</code>), 
+        surfaces are clean white (<code>--surface: #FFFFFF</code>) set upon a cool canvas (<code>--bg: #F6F7F9</code>), 
+        and borders are crisp hairlines (<code>--line: #E6E8EC</code>). 
+        <strong>Primary action buttons are ALWAYS Navy, NEVER amber.</strong> Amber is restricted to <strong>exactly 5 brand whispers:</strong>
+      </p>
+
+      <div class="whisper-pills">
+        <div class="whisper-pill">
+          <div style="width:26px;height:26px;border-radius:6px;background:var(--brand);color:#0C1A2E;font-family:var(--font-heading);font-weight:800;display:grid;place-items:center;font-size:0.75rem;">CR</div>
+          <div><b style="font-size:0.85rem;display:block;">1. Logo Monogram</b><small style="color:var(--text-mute);">Mark badge fill</small></div>
+        </div>
+
+        <div class="whisper-pill">
+          <div style="width:4px;height:22px;border-radius:2px;background:var(--brand);"></div>
+          <div><b style="font-size:0.85rem;display:block;">2. Current App Bar</b><small style="color:var(--text-mute);">Rail left stripe</small></div>
+        </div>
+
+        <div class="whisper-pill">
+          <div style="width:8px;height:8px;border-radius:50%;background:var(--brand);"></div>
+          <div><b style="font-size:0.85rem;display:block;">3. Active Nav Foliage</b><small style="color:var(--text-mute);">Selected leaf dot</small></div>
+        </div>
+
+        <div class="whisper-pill">
+          <span class="badge badge-warning" style="padding:2px 8px;font-size:0.68rem;">Pending</span>
+          <div><b style="font-size:0.85rem;display:block;">4. Pending Pill</b><small style="color:var(--text-mute);">Awaiting action status</small></div>
+        </div>
+
+        <div class="whisper-pill">
+          <div style="background:var(--brand);color:#0C1A2E;font-size:0.72rem;padding:2px 6px;border-radius:4px;font-weight:700;">Text</div>
+          <div><b style="font-size:0.85rem;display:block;">5. Text Selection</b><small style="color:var(--text-mute);"><code>::selection</code></small></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 1. BRAND COLORS & TOKENS (Directly mapped to cicod-app-tokens.css) -->
+    <div class="section">
+      <h2>1. Brand Colors & Tokens (from cicod-app-tokens.css)</h2>
+      <p style="margin-bottom:20px;">Every swatch below binds directly to its token defined in <code>cicod-app-tokens.css</code> and adapts under dark mode.</p>
+      
+      <div class="color-grid">
+        <!-- Navy Primary / Interactive -->
+        <div>
+          <div class="swatch-color" style="background:var(--accent);"></div>
+          <div class="swatch-info">
+            <h4>Navy Ink (Primary)</h4>
+            <code>var(--accent)</code>
+            <span class="hex-badge">#0C1A2E · Buttons/Active</span>
+          </div>
+        </div>
+
+        <!-- Amber Brand Whisper -->
+        <div>
+          <div class="swatch-color" style="background:var(--brand);"></div>
+          <div class="swatch-info">
+            <h4>Signal Amber (Whisper)</h4>
+            <code>var(--brand)</code>
+            <span class="hex-badge">#F2A93B · Brand Whisper</span>
+          </div>
+        </div>
+
+        <!-- Amber Deep -->
+        <div>
+          <div class="swatch-color" style="background:var(--brand-deep);"></div>
+          <div class="swatch-info">
+            <h4>Amber Deep</h4>
+            <code>var(--brand-deep)</code>
+            <span class="hex-badge">#D98A15 · Active Accent</span>
+          </div>
+        </div>
+
+        <!-- Cool Canvas Background -->
+        <div>
+          <div class="swatch-color" style="background:var(--bg); border:1px solid var(--line); border-bottom:none;"></div>
+          <div class="swatch-info">
+            <h4>Canvas Background</h4>
+            <code>var(--bg)</code>
+            <span class="hex-badge">#F6F7F9 · Cool Canvas</span>
+          </div>
+        </div>
+
+        <!-- Surface Card -->
+        <div>
+          <div class="swatch-color" style="background:var(--surface); border:1px solid var(--line); border-bottom:none;"></div>
+          <div class="swatch-info">
+            <h4>Card Surface</h4>
+            <code>var(--surface)</code>
+            <span class="hex-badge">#FFFFFF · Pure White</span>
+          </div>
+        </div>
+
+        <!-- Surface 2 -->
+        <div>
+          <div class="swatch-color" style="background:var(--surface-2); border:1px solid var(--line); border-bottom:none;"></div>
+          <div class="swatch-info">
+            <h4>Subtle Surface</h4>
+            <code>var(--surface-2)</code>
+            <span class="hex-badge">#FBFCFE · Elevated Subsurface</span>
+          </div>
+        </div>
+
+        <!-- Hairline Line / Border -->
+        <div>
+          <div class="swatch-color" style="background:var(--line);"></div>
+          <div class="swatch-info">
+            <h4>Hairline Border</h4>
+            <code>var(--line)</code>
+            <span class="hex-badge">#E6E8EC · Crisp Neutral</span>
+          </div>
+        </div>
+
+        <!-- Soft Divider Line 2 -->
+        <div>
+          <div class="swatch-color" style="background:var(--line-2);"></div>
+          <div class="swatch-info">
+            <h4>Soft Divider</h4>
+            <code>var(--line-2)</code>
+            <span class="hex-badge">#EFF1F4 · Subhairline</span>
+          </div>
+        </div>
+
+        <!-- OK Success -->
+        <div>
+          <div class="swatch-color" style="background:var(--ok);"></div>
+          <div class="swatch-info">
+            <h4>OK / Success</h4>
+            <code>var(--ok)</code>
+            <span class="hex-badge">#0E9F6E · Paid / Delivered</span>
+          </div>
+        </div>
+
+        <!-- Info Blue -->
+        <div>
+          <div class="swatch-color" style="background:var(--info);"></div>
+          <div class="swatch-info">
+            <h4>Info / Processing</h4>
+            <code>var(--info)</code>
+            <span class="hex-badge">#3B82F6 · New / In-Progress</span>
+          </div>
+        </div>
+
+        <!-- Pick Purple -->
+        <div>
+          <div class="swatch-color" style="background:var(--pick);"></div>
+          <div class="swatch-info">
+            <h4>Pick / Special</h4>
+            <code>var(--pick)</code>
+            <span class="hex-badge">#8B5CF6 · Enterprise / Packed</span>
+          </div>
+        </div>
+
+        <!-- Bad Failed -->
+        <div>
+          <div class="swatch-color" style="background:var(--bad);"></div>
+          <div class="swatch-info">
+            <h4>Bad / Destructive</h4>
+            <code>var(--bad)</code>
+            <span class="hex-badge">#F43F5E · Failed / Cancelled</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. TYPOGRAPHY (Sora + Inter) -->
+    <div class="section">
+      <h2>2. Typography Hierarchy (Sora + Inter)</h2>
+      <p style="margin-bottom: 24px;">The CRM system pairs geometric <strong>Sora</strong> for display headings and bold financial figures with clean <strong>Inter</strong> for high-density tabular records.</p>
+      
+      <div class="flex flex-wrap gap-4" style="align-items: flex-start;">
+        <!-- Sora Card -->
+        <div class="card" style="flex:1; min-width:300px;">
+          <div style="margin-bottom:20px; padding-bottom:12px; border-bottom:1px solid var(--line);">
+            <div style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-mute); margin-bottom:8px;">Headings, Display & Metrics</div>
+            <div style="font-family:var(--font-heading); font-weight:800; font-size:1.8rem; color:var(--text);">Sora Font</div>
+          </div>
+          
+          <h1 style="margin-bottom:12px; font-size:2.2rem;">Heading H1 <span style="font-size:0.8rem; color:var(--text-soft); font-weight:500; font-family:var(--font-sans);">2.4rem / 800 Wght</span></h1>
+          <h2 style="margin-bottom:12px; font-size:1.6rem;">Heading H2 <span style="font-size:0.8rem; color:var(--text-soft); font-weight:500; font-family:var(--font-sans);">1.8rem / 700 Wght</span></h2>
+          <h3 style="margin-bottom:12px; font-size:1.3rem;">Heading H3 <span style="font-size:0.8rem; color:var(--text-soft); font-weight:500; font-family:var(--font-sans);">1.4rem / 700 Wght</span></h3>
+          <h4 style="margin-bottom:12px; font-size:1.05rem;">Heading H4 <span style="font-size:0.8rem; color:var(--text-soft); font-weight:500; font-family:var(--font-sans);">1.1rem / 600 Wght</span></h4>
+          <h5 style="margin-bottom:16px; font-size:0.95rem;">Heading H5 <span style="font-size:0.8rem; color:var(--text-soft); font-weight:500; font-family:var(--font-sans);">0.95rem / 600 Wght</span></h5>
+
+          <div style="border-top:1px solid var(--line); padding-top:14px;">
+            <div style="font-size:0.75rem; text-transform:uppercase; color:var(--text-mute); font-weight:700; margin-bottom:4px;">Command KPI Metric Number</div>
+            <div style="font-family:var(--font-heading); font-weight:800; font-size:2.2rem; color:var(--text); letter-spacing:-0.03em;">
+              <span class="cur-sym">£</span><span class="calc-val" data-base="184500">184,500</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Inter Card -->
+        <div class="card" style="flex:1; min-width:300px;">
+          <div style="margin-bottom:20px; padding-bottom:12px; border-bottom:1px solid var(--line);">
+            <div style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-mute); margin-bottom:8px;">Body, Dense Tables & UI</div>
+            <div style="font-family:var(--font-sans); font-weight:600; font-size:1.8rem; color:var(--text);">Inter Font</div>
+          </div>
+          
+          <div style="margin-bottom:16px;">
+            <div style="font-size:0.95rem; font-weight:600; color:var(--text); margin-bottom:4px;">Body Regular (15px / 400 Wght)</div>
+            <p style="color:var(--text-soft); margin:0;">Used for customer narrative notes, activity logs, and system explanations. Optimized for extended operator reading sessions.</p>
+          </div>
+          
+          <div style="margin-bottom:16px;">
+            <div style="font-size:0.92rem; font-weight:500; color:var(--text); margin-bottom:4px;">Medium Text (0.92rem / 500 Wght)</div>
+            <p style="color:var(--text-soft); margin:0; font-size:0.92rem;">Used for UI controls, dropdown selections, tabs, and table row cells.</p>
+          </div>
+
+          <div style="margin-bottom:16px;">
+            <div style="font-size:0.82rem; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--text); margin-bottom:4px;">Small Column Header (0.80rem / 700 Wght)</div>
+            <p style="color:var(--text-soft); margin:0; font-size:0.85rem;">CUSTOMER TENANT · PLAN TIER · MRR VALUE · HEALTH STATUS</p>
+          </div>
+
+          <div style="border-top:1px solid var(--line); padding-top:14px;">
+            <div style="font-size:0.75rem; text-transform:uppercase; color:var(--text-mute); font-weight:700; margin-bottom:4px;">Monospace Identifiers (JetBrains Mono)</div>
+            <code>#CMD-8320-X7Q2</code> &nbsp; <code>cicod_live_99f2a8...</code>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. BUTTONS & CTAS (Navy Primary: --accent!) -->
+    <div class="section">
+      <h2>3. Buttons & CTAs</h2>
+      <p style="margin-bottom: 20px;">Primary action buttons are <strong>Navy Ink</strong> (<code>--accent: #0C1A2E</code>) with white text. Never use amber for primary buttons.</p>
+
+      <div class="flex flex-wrap gap-4 mb-4">
+        <button class="btn btn-primary" onclick="showToast('Primary Navy Action clicked')">Primary Navy Action</button>
+        <button class="btn btn-secondary" onclick="showToast('Secondary Action clicked')">Secondary Action</button>
+        <button class="btn btn-outline" onclick="showToast('Outline Action clicked')">Outline Button</button>
+        <button class="btn btn-ghost" onclick="showToast('Ghost Button clicked')">Ghost Button</button>
+        <button class="btn btn-destructive" onclick="showToast('Destructive Action clicked')">Delete Action</button>
+      </div>
+
+      <div class="flex flex-wrap gap-4 mb-4">
+        <button class="btn btn-primary" onclick="showToast('New Customer wizard opened')"><i data-feather="plus" style="width:16px;"></i> Create Customer</button>
+        <button class="btn btn-outline" onclick="showToast('Exporting CSV...')"><i data-feather="download" style="width:16px;"></i> Export CSV</button>
+        <button class="btn btn-outline" onclick="showToast('Filters opened')"><i data-feather="filter" style="width:16px;"></i> Filter (3)</button>
+        <button class="btn btn-ghost" style="padding: 8px 12px;"><i data-feather="more-horizontal"></i></button>
+      </div>
+
+      <div class="flex flex-wrap gap-4 items-center">
+        <button class="btn btn-primary btn-sm"><i data-feather="check" style="width:14px;"></i> Small (32px)</button>
+        <button class="btn btn-primary"><i data-feather="check" style="width:16px;"></i> Default (40px)</button>
+        <button class="btn btn-primary btn-lg"><i data-feather="check" style="width:18px;"></i> Large (48px)</button>
+        <button class="btn btn-outline" disabled style="opacity:0.4;cursor:not-allowed;">Disabled Button</button>
+      </div>
+    </div>
+
+    <!-- 4. FORMS, SEARCH & INPUTS -->
+    <div class="section">
+      <h2>4. Forms, Search & Inputs</h2>
+      <div class="flex flex-wrap gap-4" style="align-items: flex-start;">
+        <div style="flex:1; min-width:300px;">
+          <div class="form-group">
+            <label class="label">Customer Contact Email</label>
+            <input type="email" class="input" placeholder="admin@merchant.com" value="adeola.adesina@apexhealth.com">
+          </div>
+
+          <div class="form-group">
+            <label class="label">Commercial Plan (Custom Select)</label>
+            <div class="custom-select" tabindex="0" onclick="this.classList.toggle('open')" onblur="setTimeout(() => this.classList.remove('open'), 200)">
+              <div class="custom-select-trigger">
+                <span id="planSelectVal">Scale Enterprise (£2,450/mo)</span>
+                <i data-feather="chevron-down" style="width:16px; color:var(--text-mute);"></i>
+              </div>
+              <div class="custom-select-options">
+                <div class="custom-select-option selected" onclick="pickPlan('Scale Enterprise (£2,450/mo)', this)">Scale Enterprise (£2,450/mo)</div>
+                <div class="custom-select-option" onclick="pickPlan('Commerce Pro (£1,200/mo)', this)">Commerce Pro (£1,200/mo)</div>
+                <div class="custom-select-option" onclick="pickPlan('Retail Starter (£450/mo)', this)">Retail Starter (£450/mo)</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="label">Account Memo Title (Underline style)</label>
+            <input type="text" class="field-underline" placeholder="e.g. Q4 Expansion Review notes...">
+          </div>
+        </div>
+
+        <div style="flex:1; min-width:300px;">
+          <div class="form-group">
+            <label class="label">Global Omni-Search Bar</label>
+            <div class="search-wrapper">
+              <i data-feather="search" class="search-icon"></i>
+              <input type="text" class="search-input" placeholder="Search merchants, invoices, domains...">
+            </div>
+          </div>
+
+          <div class="form-group" style="margin-top:22px;">
+            <label class="label" style="margin-bottom:8px;">Access & Notification Roles</label>
+            <div class="checkbox-group">
+              <input type="checkbox" id="c1" checked> <label for="c1">Billing & Collections Admin</label>
+            </div>
+            <div class="checkbox-group">
+              <input type="checkbox" id="c2" checked> <label for="c2">Customer 360 Diagnostic Viewer</label>
+            </div>
+            <div class="checkbox-group">
+              <input type="checkbox" id="c3"> <label for="c3">API Secret Key Generator</label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5. BADGES, STATUS PILLS & ICONS -->
+    <div class="section">
+      <h2>5. Badges, Status Pills & Icons</h2>
+      <p style="margin-bottom: 16px;">Semantic status pills use a leading dot and soft 12% tint fills from <code>cicod-app-tokens.css</code> (<code>--ok</code>, <code>--info</code>, <code>--pick</code>, <code>--warn</code>, <code>--bad</code>).</p>
+      
+      <div class="flex flex-wrap gap-3 mb-4 items-center">
+        <span class="badge badge-success"><span class="badge-dot"></span> Active Tenant (var(--ok))</span>
+        <span class="badge badge-success"><span class="badge-dot"></span> Paid Invoice</span>
+        <span class="badge badge-info"><span class="badge-dot"></span> 14-Day Trial (var(--info))</span>
+        <span class="badge badge-purple"><span class="badge-dot"></span> Enterprise Scale (var(--pick))</span>
+        <span class="badge badge-warning"><span class="badge-dot"></span> Pending Invoice (var(--warn))</span>
+        <span class="badge badge-destructive"><span class="badge-dot"></span> Suspended Tenant (var(--bad))</span>
+        <span class="badge badge-secondary"><span class="badge-dot"></span> Draft Quote</span>
+      </div>
+
+      <div style="margin-top:20px; margin-bottom:24px;">
+        <div style="font-size:0.85rem; font-weight:700; color:var(--text); margin-bottom:10px;">Customer Health Score Triage</div>
+        <div class="flex flex-wrap gap-4">
+          <div class="health-pill"><span class="health-dot" style="background:var(--ok);"></span> Score 94 · Healthy & Expanding</div>
+          <div class="health-pill"><span class="health-dot" style="background:var(--warn);"></span> Score 62 · At-Risk / Low Usage</div>
+          <div class="health-pill"><span class="health-dot" style="background:var(--bad);"></span> Score 18 · Critical Dunning Churn</div>
+        </div>
+      </div>
+
+      <p style="margin-bottom: 10px;">Feather Icons for enterprise CRM tools:</p>
+      <div class="flex gap-4 items-center flex-wrap" style="color: var(--text);">
+        <i data-feather="users" title="Customers"></i>
+        <i data-feather="layers" title="Catalogue"></i>
+        <i data-feather="credit-card" title="Billing"></i>
+        <i data-feather="trending-up" title="Pipeline"></i>
+        <i data-feather="share-2" title="Partners"></i>
+        <i data-feather="mail" title="Messaging"></i>
+        <i data-feather="key" title="API Keys"></i>
+        <i data-feather="shield" title="Security & RBAC"></i>
+        <i data-feather="bell" title="Alerts"></i>
+        <i data-feather="settings" title="Settings"></i>
+      </div>
+    </div>
+
+    <!-- 6. COMMAND CENTRE KPI TILES (CRM Core Pattern) -->
+    <div class="section">
+      <h2>6. Command Centre KPI Metric Tiles</h2>
+      <p style="margin-bottom: 20px;">Crisp white tiles, semantic icon chips, bold Sora figures. Free of noisy gradient blocks.</p>
+
+      <div class="kpi-grid">
+        <!-- 1. Active Merchants -->
+        <div class="kpi-tile interactive-card" onclick="showToast('Filtered: Active Merchants')">
+          <div class="kpi-header">
+            <div class="kpi-icon-box" style="background:var(--ok-s); color:var(--ok);">
+              <i data-feather="users" style="width:20px;height:20px;"></i>
+            </div>
+            <i data-feather="chevron-right" style="width:16px;color:var(--text-mute);"></i>
+          </div>
+          <div class="kpi-num">1,248</div>
+          <div class="kpi-meta">
+            <span>Active Merchants</span>
+            <span class="trend-up">+34 this mo</span>
+          </div>
+        </div>
+
+        <!-- 2. MRR -->
+        <div class="kpi-tile interactive-card" onclick="showToast('MRR breakdown opened')">
+          <div class="kpi-header">
+            <div class="kpi-icon-box" style="background:var(--info-s); color:var(--info);">
+              <i data-feather="dollar-sign" style="width:20px;height:20px;"></i>
+            </div>
+            <i data-feather="chevron-right" style="width:16px;color:var(--text-mute);"></i>
+          </div>
+          <div class="kpi-num">
+            <span class="cur-sym">£</span><span class="calc-val" data-base="184500">184,500</span>
+          </div>
+          <div class="kpi-meta">
+            <span>Monthly Recurring (MRR)</span>
+            <span class="trend-up">+12.4% ARR</span>
+          </div>
+        </div>
+
+        <!-- 3. Pipeline -->
+        <div class="kpi-tile interactive-card" onclick="showToast('Pipeline deals opened')">
+          <div class="kpi-header">
+            <div class="kpi-icon-box" style="background:var(--pick-s); color:var(--pick);">
+              <i data-feather="trending-up" style="width:20px;height:20px;"></i>
+            </div>
+            <i data-feather="chevron-right" style="width:16px;color:var(--text-mute);"></i>
+          </div>
+          <div class="kpi-num">
+            <span class="cur-sym">£</span><span class="calc-val" data-base="94200">94,200</span>
+          </div>
+          <div class="kpi-meta">
+            <span>Qualified Pipeline</span>
+            <span style="font-weight:600;">48 deals</span>
+          </div>
+        </div>
+
+        <!-- 4. Overdue Dunning -->
+        <div class="kpi-tile interactive-card" onclick="showToast('Dunning accounts opened')">
+          <div class="kpi-header">
+            <div class="kpi-icon-box" style="background:var(--warn-s); color:var(--warn);">
+              <i data-feather="alert-circle" style="width:20px;height:20px;"></i>
+            </div>
+            <i data-feather="chevron-right" style="width:16px;color:var(--text-mute);"></i>
+          </div>
+          <div class="kpi-num">
+            <span class="cur-sym">£</span><span class="calc-val" data-base="18400">18,400</span>
+          </div>
+          <div class="kpi-meta">
+            <span>Overdue Dunning</span>
+            <span class="trend-warn">14 late accounts</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7. DATA TABLES -->
+    <div class="section">
+      <h2>7. Universal CRM Data Table</h2>
+      <div class="table-container interactive-card">
+        <table>
+          <thead>
+            <tr>
+              <th>ID Number</th>
+              <th>Customer / Tenant</th>
+              <th>Commercial Plan</th>
+              <th style="text-align:right;">Monthly MRR</th>
+              <th>Health Status</th>
+              <th>Status</th>
+              <th style="text-align:right;">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span style="font-family:var(--font-mono); color:var(--text-mute);">#CMD-832</span></td>
+              <td style="font-weight:600;">
+                <div>Apex Health Global</div>
+                <small style="color:var(--text-mute); font-weight:400;">apexhealth.cicod.com</small>
+              </td>
+              <td><span class="badge badge-purple" style="font-size:0.7rem;">Scale Enterprise</span></td>
+              <td style="text-align:right;" class="col-num">
+                <span class="cur-sym">£</span><span class="calc-val" data-base="2450">2,450</span>
+              </td>
+              <td><div class="health-pill"><span class="health-dot" style="background:var(--ok);"></span> 94 (Healthy)</div></td>
+              <td><span class="badge badge-success"><span class="badge-dot"></span> Active</span></td>
+              <td style="text-align:right;">
+                <button class="btn btn-ghost btn-sm" onclick="showToast('Opened Customer 360 for Apex Health')"><i data-feather="external-link" style="width:15px;"></i> 360</button>
+              </td>
+            </tr>
+            <tr>
+              <td><span style="font-family:var(--font-mono); color:var(--text-mute);">#CMD-831</span></td>
+              <td style="font-weight:600;">
+                <div>Zenith Freight Logistics</div>
+                <small style="color:var(--text-mute); font-weight:400;">zenithlogistics.cicod.com</small>
+              </td>
+              <td><span class="badge badge-info" style="font-size:0.7rem;">Commerce Pro</span></td>
+              <td style="text-align:right;" class="col-num">
+                <span class="cur-sym">£</span><span class="calc-val" data-base="1200">1,200</span>
+              </td>
+              <td><div class="health-pill"><span class="health-dot" style="background:var(--ok);"></span> 88 (Healthy)</div></td>
+              <td><span class="badge badge-success"><span class="badge-dot"></span> Active</span></td>
+              <td style="text-align:right;">
+                <button class="btn btn-ghost btn-sm" onclick="showToast('Opened Customer 360 for Zenith Freight')"><i data-feather="external-link" style="width:15px;"></i> 360</button>
+              </td>
+            </tr>
+            <tr>
+              <td><span style="font-family:var(--font-mono); color:var(--text-mute);">#CMD-830</span></td>
+              <td style="font-weight:600;">
+                <div>Meridian Retail Networks</div>
+                <small style="color:var(--text-mute); font-weight:400;">meridian.cicod.com</small>
+              </td>
+              <td><span class="badge badge-secondary" style="font-size:0.7rem;">Retail Starter</span></td>
+              <td style="text-align:right;" class="col-num">
+                <span class="cur-sym">£</span><span class="calc-val" data-base="450">450</span>
+              </td>
+              <td><div class="health-pill"><span class="health-dot" style="background:var(--warn);"></span> 62 (At-Risk)</div></td>
+              <td><span class="badge badge-warning"><span class="badge-dot"></span> Pending</span></td>
+              <td style="text-align:right;">
+                <button class="btn btn-ghost btn-sm" onclick="showToast('Opened Customer 360 for Meridian Retail')"><i data-feather="external-link" style="width:15px;"></i> 360</button>
+              </td>
+            </tr>
+            <tr>
+              <td><span style="font-family:var(--font-mono); color:var(--text-mute);">#CMD-829</span></td>
+              <td style="font-weight:600;">
+                <div>AgriCorp Solutions Ltd</div>
+                <small style="color:var(--text-mute); font-weight:400;">agricorp.cicod.com</small>
+              </td>
+              <td><span class="badge badge-purple" style="font-size:0.7rem;">Enterprise Hub</span></td>
+              <td style="text-align:right;" class="col-num">
+                <span class="cur-sym">£</span><span class="calc-val" data-base="3400">3,400</span>
+              </td>
+              <td><div class="health-pill"><span class="health-dot" style="background:var(--bad);"></span> 18 (Critical)</div></td>
+              <td><span class="badge badge-destructive"><span class="badge-dot"></span> Suspended</span></td>
+              <td style="text-align:right;">
+                <button class="btn btn-ghost btn-sm" onclick="showToast('Opened Customer 360 for AgriCorp')"><i data-feather="external-link" style="width:15px;"></i> 360</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 8. LOADERS & STATES -->
+    <div class="section">
+      <h2>8. Loaders & States</h2>
+      <div class="flex gap-4 items-center mb-4">
+        <div class="loader"></div>
+        <span style="color: var(--text-soft); font-size:0.9rem;">Reconciling customer ledger records...</span>
+      </div>
+      <div class="card" style="max-width: 440px;">
+        <div class="skeleton mb-2" style="height: 24px; width: 55%;"></div>
+        <div class="skeleton mb-2" style="height: 16px; width: 100%;"></div>
+        <div class="skeleton" style="height: 16px; width: 80%;"></div>
+      </div>
+    </div>
+
+    <!-- 9. THREE-PANE SHELL ARCHITECTURE (Matching Dual Sidebar Mockup) -->
+    <div class="section">
+      <h2>9. Three-Pane Navigation Architecture</h2>
+      <p style="margin-bottom: 20px;">The CRM interface uses the standardized <strong>76px Global App Rail</strong> + <strong>248px Context Navigation Tree</strong> + <strong>Main Canvas</strong>.</p>
+      
+      <div class="layout-mock interactive-card">
+        <!-- 1. Global App Rail (76px) -->
+        <div class="sidebar-global-mock">
+          <div style="font-size:0.6rem; font-weight:800; color:var(--text-mute); text-transform:uppercase;">APPS</div>
+          <div class="hub-tile-mock" title="Workstation">WS</div>
+          <div class="hub-tile-mock" title="Customer Orders">CO</div>
+          <!-- Active CRM Rail Tile (Amber Stripe Touchpoint #2) -->
+          <div class="hub-tile-mock active" title="CICOD CRM (Current App)">CR</div>
+          <div class="hub-tile-mock" title="Billing & Invoicing">BL</div>
+          <div class="hub-tile-mock" title="Inventory">IN</div>
+        </div>
+
+        <!-- 2. Context Navigation Tree (248px) -->
+        <div class="sidebar-context-mock">
+          <div class="brand-mock">
+            <span class="mark-badge">CR</span>
+            <div>
+              <div class="app-title">CICOD CRM</div>
+              <small style="color:var(--text-mute); font-size:0.7rem;">Commercial Cockpit</small>
+            </div>
+          </div>
+          
+          <ul class="nav-list-mock">
+            <div class="nav-section-title-mock">Daily Operations</div>
+            <li class="nav-item-mock">
+              <a class="nav-link-mock active">
+                <div class="nav-link-left-mock">
+                  <i data-feather="grid"></i> Dashboard
+                </div>
+                <div class="nav-foliage-dot" title="Active Nav Foliage"></div>
+              </a>
+            </li>
+            
+            <li class="nav-item-mock">
+              <a class="nav-link-mock" onclick="showToast('Navigated to Customers & 360')">
+                <div class="nav-link-left-mock">
+                  <i data-feather="users"></i> Customers & 360
+                </div>
+                <span style="font-size:0.75rem; color:var(--text-mute); font-weight:600;">1.2k</span>
+              </a>
+            </li>
+
+            <li class="nav-item-mock">
+              <a class="nav-link-mock" onclick="showToast('Navigated to Catalogue & Pricing')">
+                <div class="nav-link-left-mock">
+                  <i data-feather="layers"></i> Catalogue & Pricing
+                </div>
+              </a>
+            </li>
+
+            <li class="nav-item-mock">
+              <a class="nav-link-mock" onclick="showToast('Navigated to Billing & Payments')">
+                <div class="nav-link-left-mock">
+                  <i data-feather="credit-card"></i> Billing & Invoices
+                </div>
+              </a>
+            </li>
+            
+            <div class="nav-section-title-mock">Growth & Pipeline</div>
+            <li class="nav-item-mock">
+              <a class="nav-link-mock" onclick="showToast('Navigated to Leads Pipeline')">
+                <div class="nav-link-left-mock">
+                  <i data-feather="trending-up"></i> Leads Pipeline
+                </div>
+              </a>
+            </li>
+            <li class="nav-item-mock">
+              <a class="nav-link-mock" onclick="showToast('Navigated to Partners')">
+                <div class="nav-link-left-mock">
+                  <i data-feather="share-2"></i> Partners
+                </div>
+              </a>
+            </li>
+
+            <div class="nav-section-title-mock">Administration</div>
+            <li class="nav-item-mock">
+              <a class="nav-link-mock" onclick="showToast('Navigated to Settings')">
+                <div class="nav-link-left-mock">
+                  <i data-feather="settings"></i> System Settings
+                </div>
+              </a>
+            </li>
+          </ul>
+        </div>
+
+        <!-- 3. Main Mock Content Canvas -->
+        <div class="mock-main">
+          <div class="mock-header">
+            <!-- Breadcrumbs -->
+            <div style="display:flex; align-items:center; gap:8px; font-size:0.88rem; color:var(--text-mute);">
+              <span>CRM</span>
+              <i data-feather="chevron-right" style="width:14px;"></i>
+              <span>Customers</span>
+              <i data-feather="chevron-right" style="width:14px;"></i>
+              <span style="color:var(--text); font-weight:700; font-family:var(--font-heading);">Directory</span>
+            </div>
+            
+            <!-- Right Topbar Controls -->
+            <div style="display:flex; gap:16px; align-items:center;">
+              <span style="font-size:0.84rem; font-weight:700; color:var(--text);"><span class="cur-sym">£</span> GBP</span>
+              <div style="width:1px; height:20px; background:var(--line);"></div>
+              <i data-feather="bell" style="width:17px; color:var(--text-mute); cursor:pointer;"></i>
+              <div class="avatar" style="width:32px; height:32px; font-size:0.78rem;">AA</div>
+            </div>
+          </div>
+          
+          <div class="mock-body">
+            <div class="card" style="height: 100%; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; padding:32px;">
+              <div style="width:48px;height:48px;border-radius:12px;background:var(--accent-soft);display:grid;place-items:center;margin-bottom:12px;color:var(--accent);">
+                <i data-feather="layout" style="width:24px;height:24px;"></i>
+              </div>
+              <h4 style="margin-bottom:6px;">CRM Operations Canvas</h4>
+              <p style="max-width:380px; margin-bottom:16px;">Hosts customer 360 drawers, billing attempt audit panels, and the commercial plan editor.</p>
+              <button class="btn btn-primary btn-sm" onclick="showToast('Action triggered inside mockup')">Trigger Modal Demo</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 10. TABS & NAVIGATION -->
+    <div class="section">
+      <h2>10. Tabs & Navigation</h2>
+      <div class="tabs-list">
+        <div class="tabs-trigger active" onclick="switchTab(0, this)">Customer 360</div>
+        <div class="tabs-trigger" onclick="switchTab(1, this)">Commercial Plans</div>
+        <div class="tabs-trigger" onclick="switchTab(2, this)">Invoices & Billing</div>
+        <div class="tabs-trigger" onclick="switchTab(3, this)">Audit Log</div>
+      </div>
+      <div class="card interactive-card" id="tabContentCard">
+        <h4 style="margin-bottom:6px;" id="tabHeading">Customer 360 Diagnostic Overview</h4>
+        <p style="margin:0;" id="tabBody">Displays real-time contract value, active module subscriptions, dunning state flags, and primary contact hierarchy.</p>
+      </div>
+    </div>
+
+    <!-- 11. ALERTS & CALLOUTS -->
+    <div class="section">
+      <h2>11. Alerts & Callouts</h2>
+      <div class="alert alert-info">
+        <i data-feather="info" style="width:20px; flex-shrink:0;"></i>
+        <div>
+          <div class="alert-title">Scheduled Maintenance Window</div>
+          <div class="alert-desc">Quarterly automated payment reconciliation will run at 02:00 AM UTC. Customer service will remain uninterrupted.</div>
+        </div>
+      </div>
+
+      <div class="alert alert-warning">
+        <i data-feather="alert-triangle" style="width:20px; flex-shrink:0;"></i>
+        <div>
+          <div class="alert-title">Template Wording Mismatch Alert</div>
+          <div class="alert-desc">Template <code>TMP-104</code> is assigned to Step 2 of a live dunning policy, but is categorized under Marketing. Click to adjust wording.</div>
+        </div>
+      </div>
+
+      <div class="alert alert-destructive">
+        <i data-feather="alert-circle" style="width:20px; flex-shrink:0;"></i>
+        <div>
+          <div class="alert-title">Payment Settlement Failed</div>
+          <div class="alert-desc">Merchant #CMD-829 (AgriCorp) direct debit was rejected by the acquiring switch. Initiating Day 3 retry policy.</div>
+        </div>
+      </div>
+
+      <div class="alert alert-success">
+        <i data-feather="check-circle" style="width:20px; flex-shrink:0;"></i>
+        <div>
+          <div class="alert-title">Migration Baseline Reconciled</div>
+          <div class="alert-desc">13,355 customer records successfully verified with zero wallet balance variance across legacy systems.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 12. AVATARS & SWITCHES -->
+    <div class="section">
+      <h2>12. Avatars & Switches</h2>
+      
+      <div class="flex flex-wrap gap-4 mb-4 items-center">
+        <div class="avatar"><img src="https://i.pravatar.cc/150?u=12" alt="User"></div>
+        <div class="avatar"><img src="https://i.pravatar.cc/150?u=24" alt="User"></div>
+        <div class="avatar">PE</div>
+        <div class="avatar" style="background:var(--accent-soft); color:var(--accent); font-weight:800;">AA</div>
+        <div style="margin-left:12px;">
+          <h4 style="margin:0; font-size:0.95rem;">Adeola Adesina</h4>
+          <span style="font-size:0.8rem; color:var(--text-soft);">Head of Product SaaS · adeola@cicod.com</span>
+        </div>
+      </div>
+
+      <div class="card mb-4" style="max-width:440px; display:flex; align-items:center; justify-content:space-between;">
+        <div>
+          <h4 style="margin:0; font-size:0.95rem;">Automated Dunning Retries</h4>
+          <span style="font-size:0.8rem; color:var(--text-soft);">Trigger automated retry policies at 72h intervals.</span>
+        </div>
+        <div class="switch on" onclick="this.classList.toggle('on'); showToast('Dunning toggle updated');">
+          <div class="switch-thumb"></div>
+        </div>
+      </div>
+      
+      <div class="card" style="max-width:440px; display:flex; align-items:center; justify-content:space-between;">
+        <div>
+          <h4 style="margin:0; font-size:0.95rem;">SMS Fallback Notification</h4>
+          <span style="font-size:0.8rem; color:var(--text-soft);">Dispatch urgent billing notices via Termii SMS gateway.</span>
+        </div>
+        <div class="switch" onclick="this.classList.toggle('on'); showToast('SMS fallback updated');">
+          <div class="switch-thumb"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 13. MODALS & DIALOGS -->
+    <div class="section">
+      <h2>13. Modals & Dialogs</h2>
+      <p style="margin-bottom: 24px;">Modals feature a darkened blur scrim backdrop, crisp header with close button, dense form controls, and Navy primary confirmation.</p>
+      
+      <!-- Static Modal Demo Stage -->
+      <div class="modal-stage">
+        <!-- Backdrop Scrim -->
+        <div class="modal-overlay"></div>
+        
+        <!-- Modal Card -->
+        <div class="modal-box">
+          <div class="modal-head">
+            <div>
+              <h3 style="margin:0; font-size:1.2rem; color:var(--text);">Create New Customer</h3>
+              <p style="margin:3px 0 0; font-size:0.85rem; color:var(--text-soft);">Register a merchant organization and assign their initial tier.</p>
+            </div>
+            <button style="background:transparent; border:none; padding:4px; cursor:pointer; color:var(--text-mute);" onclick="showToast('Closed modal preview')">
+              <i data-feather="x" style="width:18px;"></i>
+            </button>
+          </div>
+          
+          <div class="modal-body">
+            <div class="form-group" style="max-width:100%;">
+              <label class="label">Merchant Company Name</label>
+              <input type="text" class="input" placeholder="e.g. Apex Health Global" value="Apex Health Global">
+            </div>
+            <div class="form-group" style="max-width:100%; margin-bottom:0;">
+              <label class="label">Primary Billing Contact Email</label>
+              <input type="email" class="input" placeholder="finance@merchant.com" value="finance@apexhealth.com">
+            </div>
+          </div>
+          
+          <div class="modal-foot">
+            <button class="btn btn-outline" onclick="showToast('Cancelled modal')">Cancel</button>
+            <button class="btn btn-primary" onclick="showToast('Customer Created Successfully!')">Create Customer</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 14. PAGINATION -->
+    <div class="section">
+      <h2>14. Pagination</h2>
+      <p style="margin-bottom: 20px;">Used across high-density CRM directories. Inactive pages use ghost buttons while the active page receives card surface emphasis.</p>
+      
+      <div class="card interactive-card" style="display: flex; justify-content: space-between; align-items: center; flex-wrap:wrap; gap:16px;">
+        <span style="font-size: 0.88rem; color: var(--text-soft);">Showing 1 to 10 of 1,248 merchants</span>
+        <div class="pagination">
+          <button class="page-btn" disabled><i data-feather="chevron-left" style="width: 15px;"></i> Prev</button>
+          <button class="page-btn active">1</button>
+          <button class="page-btn" onclick="showToast('Page 2')">2</button>
+          <button class="page-btn" onclick="showToast('Page 3')">3</button>
+          <span class="page-dots">...</span>
+          <button class="page-btn" onclick="showToast('Page 125')">125</button>
+          <button class="page-btn" onclick="showToast('Page 2')">Next <i data-feather="chevron-right" style="width: 15px;"></i></button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Floating Toast Notification -->
+  <div class="toast" id="toastBox">
+    <i data-feather="check"></i>
+    <span id="toastMsg">Action executed successfully</span>
+  </div>
+
+  <script>
+    feather.replace();
+
+    // 1. Dark Mode Toggle (Controls [data-theme="dark"] per cicod-app-tokens.css)
+    function toggleDarkMode() {
+      const html = document.documentElement;
+      const isDark = html.getAttribute('data-theme') === 'dark';
+      const nextTheme = isDark ? 'light' : 'dark';
+      
+      html.setAttribute('data-theme', nextTheme);
+      html.classList.toggle('dark', nextTheme === 'dark');
+      localStorage.setItem('cicod_crm_dark', nextTheme);
+      
+      document.getElementById('themeLabel').textContent = nextTheme === 'dark' ? 'Light Mode' : 'Dark Mode';
+      const icon = document.getElementById('themeIcon');
+      if (nextTheme === 'dark') {
+        icon.setAttribute('data-feather', 'sun');
+      } else {
+        icon.setAttribute('data-feather', 'moon');
+      }
+      feather.replace();
+      showToast(nextTheme === 'dark' ? 'Dark mode enabled' : 'Light mode enabled');
+    }
+
+    // Restore saved theme preference
+    const savedTheme = localStorage.getItem('cicod_crm_dark');
+    if (savedTheme === 'dark' || savedTheme === 'true') {
+      document.documentElement.setAttribute('data-theme', 'dark');
+      document.documentElement.classList.add('dark');
+      document.getElementById('themeLabel').textContent = 'Light Mode';
+      document.getElementById('themeIcon').setAttribute('data-feather', 'sun');
+      feather.replace();
+    }
+
+    // 2. Multi-Currency Switcher (£, $, €, ₦)
+    const curRates = { 'GBP': 1.0, 'USD': 1.30, 'EUR': 1.18, 'NGN': 1950.0 };
+
+    function toggleCurrencyMenu() {
+      document.getElementById('curMenu').classList.toggle('open');
+    }
+
+    function setCurrency(symbol, code) {
+      document.getElementById('curLabel').textContent = symbol + ' ' + code;
+      document.getElementById('curMenu').classList.remove('open');
+
+      // Update active menu state
+      document.querySelectorAll('.cur-item').forEach(item => {
+        item.classList.toggle('active', item.textContent.includes(code));
+      });
+
+      // Update currency symbols across page
+      document.querySelectorAll('.cur-sym').forEach(el => el.textContent = symbol);
+
+      // Recalculate financial values
+      const rate = curRates[code] || 1.0;
+      document.querySelectorAll('.calc-val').forEach(el => {
+        const base = parseFloat(el.getAttribute('data-base') || '0');
+        const converted = Math.round(base * rate);
+        el.textContent = converted.toLocaleString();
+      });
+
+      showToast('Currency updated to ' + symbol + ' ' + code);
+    }
+
+    // Close currency dropdown on outer click
+    document.addEventListener('click', (e) => {
+      const menu = document.getElementById('curMenu');
+      const btn = document.getElementById('btnCur');
+      if (menu && btn && !menu.contains(e.target) && !btn.contains(e.target)) {
+        menu.classList.remove('open');
+      }
+    });
+
+    // 3. Custom Select Helper
+    function pickPlan(val, optEl) {
+      document.getElementById('planSelectVal').textContent = val;
+      document.querySelectorAll('.custom-select-option').forEach(o => o.classList.remove('selected'));
+      optEl.classList.add('selected');
+      showToast('Selected: ' + val);
+    }
+
+    // 4. Tabs Switcher Helper
+    const tabData = [
+      { heading: 'Customer 360 Diagnostic Overview', body: 'Displays real-time contract value, active module subscriptions, dunning state flags, and primary contact hierarchy.' },
+      { heading: 'Commercial Plans & Pricing Matrix', body: 'Configure tier boundaries, seat allowances, overage surcharges, and multi-currency price points per market.' },
+      { heading: 'Invoices, Collections & Payment Attempts', body: 'Real-time billing transactions, gateway settlement responses, automated retries, and dunning progression logs.' },
+      { heading: 'Immutable Security Audit Trail', body: 'Cryptographically hashed event records detailing actor identity, IP, affected schema table, and pre/post change state diffs.' }
+    ];
+
+    function switchTab(index, btnEl) {
+      document.querySelectorAll('.tabs-trigger').forEach(t => t.classList.remove('active'));
+      btnEl.classList.add('active');
+      document.getElementById('tabHeading').textContent = tabData[index].heading;
+      document.getElementById('tabBody').textContent = tabData[index].body;
+      showToast('Switched to ' + tabData[index].heading.split(' ')[0]);
+    }
+
+    // 5. Toast System
+    let toastTimer;
+    function showToast(msg) {
+      const t = document.getElementById('toastBox');
+      document.getElementById('toastMsg').textContent = msg;
+      t.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
+    }
+  </script>
+</body>
+</html>

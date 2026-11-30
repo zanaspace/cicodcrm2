@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Continents · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/cicod-app-tokens.css" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/settings-shared.js"></script>
+</head>
+<!-- Legacy flow restored: /crm/continent, its own flat Settings > Business Setup page - "a whole page
+     for a value that never changes" (gap analysis). Continents aren't their own store: they're derived
+     here from the Countries list, read-only. Add a country on the Countries page to introduce a new one. -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/settings/continents">
+  <div id="page" class="max-w-[1000px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var ui = CRM.ui, cn = CRM.cn, T = ui.T, esc = CRM.esc;
+      var ST = CRM.lib("mock/settings"), C = CRM.lib("mock/customers");
+
+      function render() {
+        var countries = ST.countriesStore.get(), customers = C.customersStore.get();
+        var byContinent = {};
+        countries.forEach(function (c) {
+          (byContinent[c.continent] = byContinent[c.continent] || []).push(c);
+        });
+        var names = Object.keys(byContinent).sort();
+
+        var rows = names.length === 0
+          ? '<tr class="' + cn(T.tr, "hover:bg-transparent") + '"><td colspan="3" class="' + cn(T.td, "py-16 text-center text-[0.88rem] text-[var(--muted-foreground)]") + '">No continents yet. Add a country to introduce one.</td></tr>'
+          : names.map(function (name) {
+              var list = byContinent[name];
+              var operating = list.filter(function (c) { return c.enabled; }).length;
+              var n = list.reduce(function (sum, c) { return sum + customers.filter(function (x) { return x.country === c.name; }).length; }, 0);
+              return '<tr class="' + T.tr + '">' +
+                ui.td('<span class="font-semibold">' + esc(name) + "</span>") +
+                ui.td(list.length + " countr" + (list.length === 1 ? "y" : "ies") + " (" + operating + " operating)", "text-[0.88rem]") +
+                ui.td(String(n), "text-[0.88rem]") + "</tr>";
+            }).join("");
+
+        var out = ui.pageHeader("Continents", esc("Every continent in use by the Countries list. A reference value that rarely changes.")) +
+          '<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">' +
+          '<div class="w-full overflow-x-auto"><div class="' + T.wrap + '"><table class="' + cn(T.table, "min-w-full border-none shadow-none rounded-none") + '">' +
+          '<thead class="' + T.thead + '"><tr class="' + cn(T.tr, "hover:bg-transparent") + '">' + ui.th("Continent") + ui.th("Countries") + ui.th("Customers") + "</tr></thead>" +
+          '<tbody class="' + T.tbody + '">' + rows + "</tbody></table></div></div></div>" +
+          '<p class="mt-3 text-[0.8rem] text-[var(--muted-foreground)]">To add a continent, add a country on it from the <a href="' + CRM.href("/crm/settings/countries") + '" class="text-[var(--primary)] hover:underline">Countries</a> page.</p>';
+        CRM.render(root, out);
+      }
+
+      CRM.watch([ST.countriesStore, C.customersStore], render);
+    });
+  </script>
+</body>
+</html>

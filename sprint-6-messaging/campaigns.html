@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Campaigns · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/campaign-shared.js"></script>
+</head>
+<!-- Next.js: src/app/crm/growth/campaigns/page.tsx -> src/app/crm/growth/components/CampaignsView.tsx  (route "/crm/growth/campaigns") -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/growth/campaigns">
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, ui = CRM.ui, fmt = CRM.fmt, cn = CRM.cn, T = ui.T;
+      var G = CRM.lib("mock/growth"), M = CRM.lib("mock/messaging"), CS = CRM.campaignShared;
+      var TABS = ["All", "Running", "Scheduled", "Draft", "Completed", "Cancelled"];
+
+      function currentTab() { return CRM.query().get("status") || "All"; }
+
+      function render() {
+        var campaigns = G.campaignsStore.get(), templates = M.templatesStore.get();
+        var tab = currentTab();
+        var rows = campaigns.filter(function (c) { return tab === "All" || G.campaignStatus(c) === tab; });
+        var count = function (t) { return campaigns.filter(function (c) { return t === "All" || G.campaignStatus(c) === t; }).length; };
+
+        var out = ui.pageHeader("Campaigns", "Who you&#39;re reaching, with what message, when, and what it achieved.",
+          html`<a href="${CRM.href("/crm/growth/campaigns/new")}">${CRM.raw(ui.button(" New campaign", { icon: "Plus" }))}</a>`.s);
+
+        out += html`<div role="tablist" aria-label="Campaign status" class="flex items-center bg-[var(--muted)] p-1.5 rounded-lg w-full gap-1 mb-6">${TABS.map(function (t) {
+          return html`<button type="button" role="tab" data-tab="${t}" aria-selected="${tab === t}" class="${cn("flex-1 justify-center px-4 py-2 rounded-md font-heading font-semibold text-[0.85rem] transition-all flex items-center gap-2", tab === t ? "bg-[var(--card)] text-[var(--foreground)] shadow-sm" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]")}">${t}<span class="min-w-6 px-1.5 py-0.5 rounded-full text-[0.72rem] font-bold bg-[var(--card)]/60">${count(t)}</span></button>`;
+        })}</div>`;
+
+        var body;
+        if (rows.length === 0) {
+          body = html`<tr class="${cn(T.tr, "hover:bg-transparent")}"><td colspan="7" class="${cn(T.td, "py-16 text-center")}">
+            <div class="w-12 h-12 rounded-full bg-[var(--accent)] flex items-center justify-center mb-3 mx-auto">${CRM.raw(CRM.icon("Megaphone", "w-5 h-5 text-[var(--primary)]"))}</div>
+            <p class="font-semibold m-0">No campaigns here</p>
+          </td></tr>`;
+        } else {
+          body = rows.map(function (c) {
+            var st = G.campaignStatus(c);
+            var tpl = templates.find(function (t) { return t.id === c.templateId; });
+            var r = c.results;
+            var parts = G.audienceLabel(c.audience).split(" · ");
+            return html`<tr data-row="${c.id}" class="${cn(T.tr, "cursor-pointer group")}">
+              <td class="${cn(T.td, "whitespace-nowrap")}">
+                <div class="font-semibold group-hover:text-[var(--primary)] max-w-[240px] truncate" title="${c.name}">${c.name}</div>
+                <div class="text-[0.8rem] text-[var(--muted-foreground)]">${c.goal}</div>
+              </td>
+              <td class="${T.td}">${CRM.raw(ui.statusBadge(CS.CAMPAIGN_BADGE[st], st))}</td>
+              <td class="${cn(T.td, "whitespace-nowrap text-[0.88rem]")}"><div>${parts[0]}</div>${parts[1] ? html`<div class="text-[0.8rem] text-[var(--muted-foreground)]">${parts[1]}</div>` : ""}</td>
+              <td class="${cn(T.td, "whitespace-nowrap text-[0.88rem]")}">
+                <span class="flex items-center gap-1.5 max-w-[200px] truncate">${CRM.raw(CRM.icon(c.channel === "email" ? "Mail" : "MessageSquare", "w-3.5 h-3.5"))}${tpl ? tpl.name : html`<span class="text-[var(--muted-foreground)]">No template yet</span>`}</span>
+              </td>
+              <td class="${cn(T.td, "whitespace-nowrap text-[0.85rem]")}">
+                ${c.startAt ? html`<div>${fmt.formatDate(c.startAt)}</div><div class="text-[0.8rem] text-[var(--muted-foreground)]">to ${c.endAt ? fmt.formatDate(c.endAt) : "open-ended"}</div>` : html`<span class="text-[var(--muted-foreground)]">Not scheduled</span>`}
+              </td>
+              <td class="${cn(T.td, "whitespace-nowrap text-[0.85rem]")}">
+                ${r ? html`<div><b>${r.delivered.toLocaleString()}</b> delivered</div><div class="text-[0.8rem] text-[var(--muted-foreground)]">${r.leads} leads · ${r.won} won</div>` : html`<span class="text-[var(--muted-foreground)]">—</span>`}
+              </td>
+              ${CRM.raw(ui.actionsTd(ui.rowActionsTrigger('data-row-actions="' + CRM.esc(c.id) + '"', "Actions for " + c.name)))}
+            </tr>`;
+          });
+        }
+
+        out += html`<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">
+          <div class="w-full overflow-x-auto">
+            <div class="${T.wrap}"><table class="${cn(T.table, "min-w-full border-none shadow-none rounded-none")}">
+              <thead class="${T.thead}"><tr class="${cn(T.tr, "hover:bg-transparent")}">
+                ${["Campaign", "Status", "Audience", "Message", "Schedule", "Results"].map(function (h) { return CRM.raw(ui.th(h, "whitespace-nowrap")); })}
+                ${CRM.raw(ui.actionsTh())}
+              </tr></thead>
+              <tbody class="${T.tbody}">${body}</tbody>
+            </table></div>
+          </div>
+        </div>`;
+
+        CRM.render(root, out);
+      }
+
+      root.addEventListener("click", function (e) {
+        var t;
+        if ((t = e.target.closest("[data-tab]"))) {
+          var v = t.getAttribute("data-tab");
+          CRM.setParams({ status: v === "All" ? null : v });
+          render();
+          return;
+        }
+        if ((t = e.target.closest("[data-row-actions]"))) {
+          var c = G.campaignsStore.get().find(function (x) { return x.id === t.getAttribute("data-row-actions"); });
+          if (!c) return;
+          var st = G.campaignStatus(c);
+          ui.rowActions(t, [
+            { label: st === "Draft" ? "Continue editing" : "View results", icon: "Eye", onSelect: function () { CRM.go("/crm/growth/campaigns/" + c.id); } },
+            { label: "Duplicate as draft", icon: "Copy", onSelect: function () { CS.duplicate(c); } },
+          ]);
+          return;
+        }
+        if (e.crmStop) return;
+        if ((t = e.target.closest("tr[data-row]"))) CRM.go("/crm/growth/campaigns/" + t.getAttribute("data-row"));
+      });
+      window.addEventListener("popstate", render);
+
+      CRM.watch([G.campaignsStore, M.templatesStore], render);
+    });
+  </script>
+</body>
+</html>

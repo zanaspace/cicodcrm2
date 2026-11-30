@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Notifications · CICOD CRM</title>
+  <!-- Apply the saved theme before first paint so there is no light flash. -->
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/editor.js"></script>
+  <script src="../assets/js/shared/settings-shared.js"></script>
+</head>
+<!-- Next.js: src/app/crm/settings/notifications/page.tsx -> src/app/crm/settings/components/NotificationsView.tsx  (route "/crm/settings/notifications") -->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/settings/notifications">
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var html = CRM.html, raw = CRM.raw, esc = CRM.esc, ui = CRM.ui, cn = CRM.cn, T = CRM.ui.T;
+      var S = CRM.lib("mock/settings"), M = CRM.lib("mock/messaging"), SH = CRM.settingsShared;
+
+      var BUILT_IN = "Built-in message (not editable)";
+      /** A template fits when it was written for the kind of message this event sends. */
+      var mismatch = function (n, t) { return !!t && n.expects !== "Internal" && t.category !== n.expects; };
+      var findT = function (templates, id) { return templates.find(function (t) { return t.id === id; }); };
+
+      function render() {
+        var rules = S.useNotifications(), templates = M.useTemplates();
+        var bad = rules.filter(function (n) { return n.enabled && mismatch(n, findT(templates, n.templateId)); });
+        var noTemplate = rules.filter(function (n) { return n.enabled && !n.templateId && n.expects !== "Internal"; });
+
+        var out = ui.pageHeader("Notifications", "Messages the CRM sends by itself when something happens. This replaces the old Triggers screen, which never loaded.");
+
+        out += ui.alert({
+          tone: "info", cls: "mb-6", title: "Payment reminders live in Billing",
+          actions: '<a href="' + CRM.href("/crm/billing/dunning") + '">' + ui.button("Dunning policies", { size: "sm", variant: "outline" }) + "</a>",
+          body: "Reminders before and after a renewal are set per billing model in Dunning policies, so they are not repeated here.",
+        });
+        if (bad.length > 0) {
+          out += ui.alert({
+            tone: "warning", cls: "mb-6",
+            title: esc(bad.length + " notification" + (bad.length === 1 ? " uses" : "s use") + " a template written for something else"),
+            body: esc(bad.map(function (n) { return n.event + " expects a " + n.expects + " message"; }).join("; ") + ". Pick a better template or write one in Messaging."),
+          });
+        }
+        if (noTemplate.length > 0) {
+          out += ui.alert({
+            tone: "warning", cls: "mb-6",
+            title: esc(noTemplate.map(function (n) { return n.event; }).join(", ") + " " + (noTemplate.length === 1 ? "is" : "are") + " on with no template"),
+            body: "The CRM falls back to a plain built-in message. Choose a template so the wording is yours.",
+          });
+        }
+
+        var body = rules.map(function (n) {
+          var t = findT(templates, n.templateId);
+          return html`<tr data-rule-row="${n.id}" class="${cn(T.tr, "cursor-pointer group")}">
+            ${raw(ui.td(String(html`<div class="${cn("font-semibold group-hover:text-[var(--primary)]", !n.enabled && "text-[var(--muted-foreground)]")}">${n.event}</div>
+              <div class="text-[0.8rem] text-[var(--muted-foreground)]">${n.when}</div>`)))}
+            ${raw(ui.td(esc(n.recipients), "text-[0.88rem] whitespace-nowrap"))}
+            ${raw(ui.td(String(html`<span class="flex items-center gap-1.5">${raw(n.channel === "email" ? CRM.icon("Mail", "w-3.5 h-3.5") : CRM.icon("MessageSquare", "w-3.5 h-3.5"))}${t ? t.name : raw('<span class="text-[var(--muted-foreground)]">Built-in message</span>')}</span>
+              ${mismatch(n, t) ? html`<span class="text-[0.78rem] text-[var(--warning)] font-semibold flex items-center gap-1 mt-0.5">${raw(CRM.icon("AlertTriangle", "w-3.5 h-3.5"))} Written for ${t.category}</span>` : ""}`), "text-[0.88rem]"))}
+            ${raw(ui.td(SH.switch(n.enabled, n.event + " on", false, 'data-toggle-rule="' + esc(n.id) + '"'), "", "data-stop"))}
+            ${raw(ui.actionsTd(ui.rowActionsTrigger('data-rule-actions="' + esc(n.id) + '"', "Actions for " + n.event)))}
+          </tr>`;
+        }).join("");
+
+        out += html`<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">
+          <div class="w-full overflow-x-auto">
+            <div class="${T.wrap}"><table class="${cn(T.table, "min-w-full border-none shadow-none rounded-none")}">
+              <thead class="${T.thead}"><tr class="${cn(T.tr, "hover:bg-transparent")}">${["Event", "Sent to", "Message", "On"].map(function (h) { return raw(ui.th(esc(h), "whitespace-nowrap")); })}${raw(ui.actionsTh())}</tr></thead>
+              <tbody class="${T.tbody}">${raw(body)}</tbody>
+            </table></div>
+          </div>
+        </div>`;
+
+        CRM.render(root, out);
+      }
+
+      var editing = null;
+      function openEdit(ruleId) {
+        if (editing) editing.close();
+        var rule = S.useNotifications().find(function (x) { return x.id === ruleId; });
+        var channel = rule.channel, templateId = rule.templateId;
+        var label = function (x) { return x.name + " · " + x.category; };
+        var d = (editing = ui.drawer({
+          title: rule.event, subtitle: esc(rule.when + " · to " + rule.recipients.toLowerCase()),
+          onClose: function () { if (editing === d) editing = null; },
+        }));
+        var derive = function () {
+          var options = M.useTemplates().filter(function (t) { return t.channel === channel; });
+          return { options: options, t: findT(options, templateId), changed: channel !== rule.channel || templateId !== rule.templateId };
+        };
+        var paint = function () {
+          var s = derive(), t = s.t;
+          var preview = t
+            ? (t.subject ? '<div class="font-semibold mb-2">' + esc(M.fillTemplate(t.subject, {})) + "</div>" : "") + esc(M.fillTemplate(t.body, {}))
+            : '<span class="text-[var(--muted-foreground)]">CICOD: ' + esc(rule.event) + ". Sign in to see the details.</span>";
+          d.setBody(String(html`<div class="flex flex-col gap-5">
+            <div class="flex flex-col gap-1.5">
+              <span class="text-[0.85rem] font-bold">Channel</span>
+              <div role="radiogroup" aria-label="Channel" class="flex items-center bg-[var(--muted)] p-1.5 rounded-lg w-max gap-1">${["email", "sms"].map(function (c) {
+                return html`<button type="button" role="radio" aria-checked="${String(channel === c)}" data-channel="${c}" class="${cn("px-5 py-2 rounded-md font-heading font-semibold text-[0.85rem] flex items-center gap-1.5", channel === c ? "bg-[var(--card)] shadow-sm" : "text-[var(--muted-foreground)]")}">${raw(c === "email" ? CRM.icon("Mail", "w-4 h-4") : CRM.icon("MessageSquare", "w-4 h-4"))}${c === "email" ? "Email" : "SMS"}</button>`;
+              })}</div>
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <span class="text-[0.85rem] font-bold">Template</span>
+              ${raw(ui.select({ ariaLabel: "Template", value: t ? label(t) : BUILT_IN, options: [BUILT_IN].concat(s.options.map(label)), attrs: "data-template" }))}
+              ${rule.expects !== "Internal" ? html`<span class="text-[0.78rem] text-[var(--muted-foreground)]">Best fit: a ${rule.expects} template.</span>` : ""}
+              ${mismatch(rule, t) ? html`<span class="text-[0.8rem] text-[var(--warning)] font-semibold flex items-center gap-1">${raw(CRM.icon("AlertTriangle", "w-3.5 h-3.5"))} This template is written for ${t.category}, not ${rule.expects}.</span>` : ""}
+            </div>
+            <div class="rounded-xl border border-[var(--border)] overflow-hidden">
+              <div class="px-4 py-2.5 bg-[var(--background)] border-b border-[var(--border)] text-[0.8rem] font-bold flex items-center gap-1.5">${raw(CRM.icon("Bell", "w-4 h-4 text-[var(--primary)]"))} Preview</div>
+              <div class="p-4 text-[0.86rem] leading-relaxed whitespace-pre-line">${raw(preview)}</div>
+            </div>
+            <a href="${CRM.href("/crm/growth/messaging")}" class="text-[0.84rem] font-semibold text-[var(--primary)]">Write or edit templates in Messaging</a>
+          </div>`));
+          d.setFooter(ui.button("Cancel", { variant: "outline", attrs: "data-cancel" }) + ui.button("Save", { disabled: !s.changed, attrs: "data-save" }));
+        };
+        d.body.addEventListener("click", function (e) {
+          var b = e.target.closest("[data-channel]");
+          if (b) { channel = b.getAttribute("data-channel"); templateId = null; paint(); }
+        });
+        d.body.addEventListener("crm:select", function (e) {
+          if (!e.target.closest("[data-template]")) return;
+          var v = e.detail.value;
+          templateId = v === BUILT_IN ? null : derive().options.find(function (x) { return label(x) === v; }).id;
+          paint();
+        });
+        d.footer.addEventListener("click", function (e) {
+          if (e.target.closest("[data-cancel]")) { d.close(); return; }
+          if (e.target.closest("[data-save]")) {
+            var t = derive().t;
+            S.updateNotification(rule.id, { channel: channel, templateId: templateId }, "Message set to " + (t ? t.name : "built-in") + " (" + (channel === "email" ? "email" : "SMS") + ")");
+            CRM.toast.success(rule.event + " saved");
+            d.close();
+          }
+        });
+        paint();
+      }
+
+      root.addEventListener("click", function (e) {
+        var t;
+        if ((t = e.target.closest("[data-toggle-rule]"))) {
+          var n = S.useNotifications().find(function (x) { return x.id === t.getAttribute("data-toggle-rule"); });
+          var v = !n.enabled;
+          S.updateNotification(n.id, { enabled: v }, v ? "Turned on" : "Turned off");
+          CRM.toast.success(n.event + " " + (v ? "on" : "off"));
+          return;
+        }
+        if ((t = e.target.closest("[data-rule-actions]"))) {
+          var id = t.getAttribute("data-rule-actions");
+          ui.rowActions(t, [{ label: "Edit message", icon: "Pencil", onSelect: function () { openEdit(id); } }]);
+          return;
+        }
+        if (e.target.closest("[data-stop]")) return;
+        if ((t = e.target.closest("[data-rule-row]"))) openEdit(t.getAttribute("data-rule-row"));
+      });
+
+      CRM.watch([S.notificationsStore, M.templatesStore], render);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>UI Kit · CICOD CRM</title>
+  <script>try{if(localStorage.getItem("crm-theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Sora:wght@100..800&display=swap" />
+  <link rel="stylesheet" href="../assets/css/app.css" />
+  <script src="../assets/js/icons.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/core.js"></script>
+  <script src="../assets/js/shared/editor.js"></script>
+  <script src="../assets/js/shared/settings-shared.js"></script>
+</head>
+<!--
+  Sprint 0 — Design System & Core UI Atoms.
+  Live gallery of src/components/ui/*.tsx, src/app/globals.css tokens and the shared editor/settings pieces,
+  rendered with the same runtime every converted screen uses. Not a route in the Next.js app.
+-->
+<body class="font-vars antialiased bg-[var(--background)] text-[var(--foreground)]" data-route="/crm/ui-kit" data-crumbs='[{"label":"Design System"},{"label":"UI Kit"}]'>
+  <div id="page" class="max-w-[1600px] w-full mx-auto"></div>
+
+  <script>
+    CRM.page(function (root) {
+      var ui = CRM.ui, E = CRM.editor, S = CRM.settingsShared, esc = CRM.esc, icon = CRM.icon;
+
+      var TOKENS = [
+        ["--accent", "Navy Ink · primary interactive actions"],
+        ["--brand", "Signal amber · strictly 5-point brand whisper"],
+        ["--bg", "Cool canvas page background"],
+        ["--surface", "Pure white cards & dialogs"],
+        ["--surface-2", "Elevated subtle surface"],
+        ["--line", "Crisp hairline borders"],
+        ["--text", "Primary Navy body text"],
+        ["--text-soft", "Secondary neutral text"],
+        ["--text-mute", "Table headers & captions"],
+        ["--ok", "Success · Paid / Delivered / Healthy"],
+        ["--info", "Info · New / Processing / Trial"],
+        ["--pick", "Special · Enterprise / Packed"],
+        ["--warn", "Warning · Pending / Overdue (Amber)"],
+        ["--bad", "Destructive · Failed / Suspended"],
+      ];
+      var state = { page: 1, pageSize: 10, select: "", switchA: true, switchB: false, step: 2, prices: [{ currency: "NGN", period: "MONTHLY", amount: 15000 }], model: "PER_USER", tab: "all", cols: ["name", "status", "plan", "owner"] };
+
+      function section(id, title, sub, body) {
+        return '<section id="' + id + '" class="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden mb-6">' +
+          '<div class="px-6 py-4 border-b border-[var(--border)] bg-[var(--background)]"><h2 class="text-[0.95rem] font-heading font-bold m-0">' + esc(title) + "</h2>" +
+          (sub ? '<p class="m-0 text-[0.8rem] text-[var(--muted-foreground)]">' + sub + "</p>" : "") + "</div>" +
+          '<div class="p-6">' + body + "</div></section>";
+      }
+      var label = function (t) { return '<div class="text-[0.75rem] font-bold uppercase tracking-wider text-[var(--muted-foreground)] mb-3">' + esc(t) + "</div>"; };
+
+      function render() {
+        var h = ui.pageHeader("UI Kit", "Sprint 0 · every shared primitive from <span class=\"font-mono text-[0.85rem]\">src/components/ui</span>, updated to the Navy-forward, white-chrome design system. Toggle dark mode in the top bar to inspect both themes.",
+          '<a href="styleguide.html" class="' + ui.btnClass("outline") + '">' + icon("Palette", "w-4 h-4 mr-2") + "Source style guide</a>" +
+          '<a href="../index.html" class="' + ui.btnClass("default") + '">' + icon("Map", "w-4 h-4 mr-2") + "Sprint roadmap</a>");
+
+        // Tokens
+        h += section("tokens", "Design tokens", "cicod-app-tokens.css — Navy-forward, white chrome &amp; amber whisper; values switch with the <span class=\"font-mono\">.dark</span> or <span class=\"font-mono\">[data-theme=\"dark\"]</span> attribute.",
+          '<div class="grid grid-cols-7 gap-4">' + TOKENS.map(function (t) {
+            return '<div class="flex flex-col gap-2"><div class="h-16 rounded-lg border border-[var(--border)]" style="background:var(' + t[0] + ')"></div>' +
+              '<div class="font-mono text-[0.75rem] font-semibold">' + t[0] + '</div><div class="text-[0.75rem] text-[var(--muted-foreground)]">' + t[1] + "</div></div>";
+          }).join("") + "</div>" +
+          '<div class="grid grid-cols-3 gap-6 mt-8"><div>' + label("Display · Sora") + '<div class="text-3xl font-heading font-extrabold tracking-tight">Customer 360</div><div class="font-heading font-bold text-[1.1rem] mt-1">Section heading</div></div>' +
+          "<div>" + label("Body · next/font variable") + '<p class="m-0 text-[0.92rem]">Support and account reps triage overdue renewals without opening seven tabs.</p><p class="m-0 mt-1 text-[0.8rem] text-[var(--muted-foreground)]">Secondary text uses --muted-foreground.</p></div>' +
+          "<div>" + label("Numbers · mono") + '<div class="font-mono text-[1.1rem]">₦4,301,550</div><div class="font-mono text-[0.85rem] text-[var(--muted-foreground)]">CICODSUPPLYCHAIN001</div></div></div>');
+
+        // Buttons & badges
+        var variants = ["default", "secondary", "outline", "ghost", "destructive"];
+        h += section("buttons", "Buttons", "Button.tsx — variants × sizes.",
+          label("Variants") + '<div class="flex flex-wrap gap-3 mb-6">' + variants.map(function (v) { return ui.button(v[0].toUpperCase() + v.slice(1), { variant: v }); }).join("") + ui.button("Disabled", { disabled: true }) + "</div>" +
+          label("Sizes") + '<div class="flex flex-wrap items-center gap-3">' + ui.button("Small", { size: "sm" }) + ui.button("Default") + ui.button("Large", { size: "lg" }) +
+          ui.button(icon("Plus", "w-4 h-4"), { size: "icon", attrs: 'aria-label="Add"' }) + ui.button("With icon", { icon: "UserPlus" }) + "</div>");
+
+        var statuses = Object.keys(ui.STATUS_VARIANTS);
+        h += section("badges", "Badges & statuses", "Badge.tsx and StatusBadge.tsx — one place decides the colour of every status.",
+          label("Badge variants") + '<div class="flex flex-wrap gap-2 mb-6">' + ["default", "success", "warning", "destructive", "info", "secondary", "muted"].map(function (v) { return ui.badge(v, v); }).join("") + "</div>" +
+          label("StatusBadge — every mapped status") + '<div class="flex flex-wrap gap-2">' + statuses.map(function (s) { return ui.statusBadge(s, s.replace(/_/g, " ")); }).join("") + "</div>");
+
+        // Alerts
+        h += section("alerts", "Alerts &amp; callouts", "Alert.tsx — style guide §9.",
+          '<div class="flex flex-col gap-4">' +
+          ui.alert({ tone: "default", title: "Default", body: "Neutral information about this screen." }) +
+          ui.alert({ tone: "info", title: "Trial ends in 3 days", body: "Convert before it lapses to keep the customer's data." }) +
+          ui.alert({ tone: "warning", title: "2 customers have no dunning policy", body: "They will never be reminded about late payments.", actions: ui.button("Assign policy", { size: "sm", variant: "outline" }) }) +
+          ui.alert({ tone: "destructive", title: "Payment failed", body: "The card was declined by the issuer (insufficient funds)." }) + "</div>");
+
+        // Forms
+        h += section("forms", "Form controls", "Select.tsx, editor.tsx Field / SwitchRow / BillingModelPicker, settings Tabs / SearchBox / Switch.",
+          '<div class="grid grid-cols-3 gap-6 mb-6">' +
+          E.field({ label: "Company name", required: true, hint: "As registered with CAC." }, '<input class="' + E.inputClass + '" placeholder="e.g. Eko Logistics" />') +
+          E.field({ label: "Country", required: true }, ui.select({ options: ["Nigeria", "Ghana", "Kenya", "United Kingdom"], value: state.select, placeholder: "Select a country", ariaLabel: "Country", attrs: "data-kit-select" })) +
+          E.field({ label: "Sector", error: "Choose a sector to continue" }, ui.select({ options: CRM.lib("mock/customers").SECTORS ? Object.keys(CRM.lib("mock/customers").SECTORS) : ["Retail"], value: "", placeholder: "Searchable select", searchable: true, invalid: true, ariaLabel: "Sector" })) +
+          "</div>" +
+          '<div class="grid grid-cols-2 gap-4 mb-6">' + E.switchRow("a", "Auto-suspend after grace", "Suspend access when the grace period ends without payment.", state.switchA) +
+          E.switchRow("b", "Recommended plan", "Highlight this plan on cicod.com pricing.", state.switchB) + "</div>" +
+          label("Billing model") + '<div class="mb-6">' + E.billingModelPicker(state.model) + "</div>" +
+          '<div class="flex items-end justify-between gap-6">' + S.tabs({ label: "Example tabs", value: state.tab, tabs: [{ id: "all", label: "All" }, { id: "active", label: "Active" }, { id: "overdue", label: "Overdue" }], counts: { all: 26, active: 19, overdue: 5 }, urgent: ["overdue"] }) +
+          S.searchBox({ id: "kit-search", placeholder: "Search by name or code" }) +
+          '<div class="flex items-center gap-3">' + S.avatar("Adeola Adesina") + S.avatar("Chinedu Okafor", true) + S.switch(true, "Enabled", false, "data-kit-noop") + S.switch(false, "Disabled", true) + "</div></div>");
+
+        // Table
+        var rows = CRM.lib("mock/customers").customersStore.get().slice(0, 6);
+        var T = ui.T;
+        var cols = [{ id: "name", label: "Company" }, { id: "status", label: "Status" }, { id: "plan", label: "Health" }, { id: "owner", label: "Contact" }, { id: "phone", label: "Phone" }];
+        var on = function (c) { return state.cols.indexOf(c) >= 0; };
+        h += section("table", "Data table", "Table.tsx with pinned actions column, ColumnToggle, StatusDropdown, RowActionsMenu and Pagination.",
+          '<div class="flex justify-end mb-3">' + ui.columnToggleButton("data-kit-cols") + "</div>" +
+          '<div class="' + T.wrap + '"><table class="' + T.table + '"><thead class="' + T.thead + '"><tr class="' + T.tr + '">' +
+          cols.filter(function (c) { return on(c.id); }).map(function (c) { return ui.th(esc(c.label)); }).join("") + ui.actionsTh() + "</tr></thead><tbody class=\"" + T.tbody + '">' +
+          rows.map(function (c) {
+            var hl = CRM.lib("mock/customers").getHealth(c);
+            return '<tr class="' + T.tr + '">' + (on("name") ? ui.td('<div class="font-semibold">' + esc(c.company) + '</div><div class="text-[0.78rem] text-[var(--muted-foreground)] font-mono">' + esc(c.cicod) + "</div>") : "") +
+              (on("status") ? ui.td(ui.statusDropdownTrigger(c.status, 'data-kit-status="' + c.cicod + '"')) : "") +
+              (on("plan") ? ui.td(ui.statusBadge(hl.id, hl.label)) : "") + (on("owner") ? ui.td(esc(c.contacts[0] ? c.contacts[0].name : "—")) : "") +
+              (on("phone") ? ui.td(esc(CRM.fmt.formatPhone(c.contacts[0] && c.contacts[0].phone))) : "") +
+              ui.actionsTd(ui.rowActionsTrigger('data-kit-row="' + c.cicod + '"')) + "</tr>";
+          }).join("") + "</tbody></table>" + ui.pagination({ page: state.page, pageSize: state.pageSize, total: 97 }) + "</div>");
+
+        // Overlays
+        h += section("overlays", "Dialogs, drawers &amp; toasts", "Modal.tsx, Drawer.tsx, ConfirmDialog.tsx (typed reason gate for dangerous actions), Toast.tsx.",
+          '<div class="flex flex-wrap gap-3">' + ui.button("Open modal", { attrs: "data-kit=modal" }) + ui.button("Open drawer", { variant: "outline", attrs: "data-kit=drawer" }) +
+          ui.button("Suspend (reason required)", { variant: "destructive", icon: "Ban", attrs: "data-kit=confirm" }) +
+          ui.button("Success toast", { variant: "ghost", attrs: "data-kit=toast-ok" }) + ui.button("Error toast", { variant: "ghost", attrs: "data-kit=toast-err" }) + "</div>");
+
+        // Editor pieces
+        var checks = [{ label: "Name and code", ok: true }, { label: "At least one feature", ok: true }, { label: "NGN monthly price", ok: state.prices.some(function (p) { return p.currency === "NGN" && p.period === "MONTHLY"; }) }, { label: "Annual price (optional)", ok: false, warn: true }];
+        h += section("editor", "Editor building blocks", "editor.tsx — Stepper, PricingMatrix, OfferPreview, Readiness, PriceSummary.",
+          '<div class="mb-6">' + E.stepper(["Basics", "Features", "Pricing", "Trial & extras", "Review & publish"], state.step, 4) + "</div>" +
+          '<div class="grid grid-cols-[1fr_340px] gap-6"><div class="flex flex-col gap-6"><div data-kit-matrix>' + E.pricingMatrix(state.prices, state.model) + "</div>" +
+          E.card("Price summary", "Tag", "", E.priceSummary(state.prices, state.model)) + "</div>" +
+          '<div class="flex flex-col gap-6">' + E.offerPreview({ eyebrow: "CICOD Supply Chain", name: "Growth", prices: state.prices, model: state.model, features: ["Unlimited orders", "3 warehouses", "Priority support"], trialDays: 14, recommended: true }) + E.readiness(checks) + "</div></div>");
+
+        // Charts & misc
+        h += section("charts", "Charts, stepper &amp; loading", "BarList.tsx, WorkflowStepper.tsx, skeleton loader.",
+          '<div class="grid grid-cols-2 gap-6 mb-6"><div>' + ui.barList([{ key: "a", label: "CICOD Supply Chain", value: 3216500, display: "₦3,216,500", href: "/crm/customer-mgt/customers" }, { key: "b", label: "Workflow Manager", value: 605000, display: "₦605,000", href: "/crm/customer-mgt/customers" }, { key: "c", label: "CICOD eCommerce", value: 376000, display: "₦376,000", href: "/crm/customer-mgt/customers" }], 3216500, "per month") + "</div>" +
+          '<div class="flex flex-col gap-3"><div class="skeleton h-6 w-2/3"></div><div class="skeleton h-6 w-1/2"></div><div class="skeleton h-24 w-full"></div></div></div>' + ui.workflowStepper());
+
+        CRM.render(root, h);
+      }
+
+      render();
+
+      root.addEventListener("crm:select", function (e) {
+        if (e.target.closest("[data-kit-select]")) { state.select = e.detail.value; }
+        if (e.target.closest("[data-page-size]")) { state.pageSize = +e.detail.value; state.page = 1; render(); }
+      });
+      E.bindPricingMatrix(root, function () { return state.prices; }, function (p) { state.prices = p; render(); });
+      root.addEventListener("click", function (e) {
+        var t;
+        if ((t = e.target.closest("[data-page-go]"))) { state.page = +t.getAttribute("data-page-go"); render(); return; }
+        if ((t = e.target.closest("[data-switch-row]"))) { var k = "switch" + t.getAttribute("data-switch-row").toUpperCase(); state[k] = !state[k]; render(); return; }
+        if ((t = e.target.closest("[data-billing-model]"))) { state.model = t.getAttribute("data-billing-model"); render(); return; }
+        if ((t = e.target.closest("[data-step-go]"))) { state.step = +t.getAttribute("data-step-go"); render(); return; }
+        if ((t = e.target.closest("[data-tab]"))) { state.tab = t.getAttribute("data-tab"); render(); return; }
+        if ((t = e.target.closest("[data-kit-cols]"))) { ui.columnToggle(t, [{ id: "name", label: "Company" }, { id: "status", label: "Status" }, { id: "plan", label: "Health" }, { id: "owner", label: "Contact" }, { id: "phone", label: "Phone" }], state.cols, function (next) { state.cols = next; render(); }); return; }
+        if ((t = e.target.closest("[data-kit-status]"))) { var cur = t.textContent.trim(); ui.statusDropdown(t, cur, ["Active", "Pending", "Suspended"], function (v) { CRM.toast.success("Status changed to " + v); }); return; }
+        if ((t = e.target.closest("[data-kit-row]"))) {
+          ui.rowActions(t, [
+            { label: "View details", icon: "Eye", onSelect: function () { CRM.go("/crm/customer-mgt/customers/" + t.getAttribute("data-kit-row")); } },
+            { label: "Edit", icon: "Pencil", onSelect: function () { CRM.toast.info("Edit opened"); } },
+            { label: "Record payment", icon: "CreditCard", disabled: true, hint: "Nothing outstanding", onSelect: function () {} },
+            { label: "Suspend", icon: "Ban", danger: true, onSelect: function () { CRM.toast.error("Suspended"); } },
+          ]);
+          return;
+        }
+        var kit = e.target.closest("[data-kit]");
+        if (!kit) return;
+        var what = kit.getAttribute("data-kit");
+        if (what === "modal") {
+          var m = ui.modal({ title: "Edit customer", body: '<div class="flex flex-col gap-4">' + E.field({ label: "Company name", required: true }, '<input class="' + E.inputClass + '" value="Eko Logistics" />') + E.field({ label: "Email" }, '<input class="' + E.inputClass + '" value="ops@ekologistics.ng" />') + "</div>",
+            footer: ui.button("Cancel", { variant: "outline", attrs: "data-x" }) + ui.button("Save changes", { attrs: "data-ok" }) });
+          m.footer.addEventListener("click", function (ev) { if (ev.target.closest("[data-x]")) m.close(); if (ev.target.closest("[data-ok]")) { m.close(); CRM.toast.success("Changes saved"); } });
+        } else if (what === "drawer") {
+          var d = ui.drawer({ title: "Payment attempt", subtitle: "INV-20391 · Eko Logistics", body: '<div class="flex flex-col gap-3 text-[0.9rem]"><div class="flex justify-between"><span class="text-[var(--muted-foreground)]">Amount</span><span class="font-mono">₦152,500</span></div><div class="flex justify-between"><span class="text-[var(--muted-foreground)]">Status</span>' + ui.statusBadge("Failed") + "</div></div>", footer: ui.button("Close", { variant: "outline", attrs: "data-x" }) });
+          d.footer.addEventListener("click", function (ev) { if (ev.target.closest("[data-x]")) d.close(); });
+        } else if (what === "confirm") {
+          ui.confirm({ title: "Suspend Eko Logistics?", description: "Staff at this customer lose access to all CICOD apps until you reactivate them.", impact: ["12 users signed out", "Renewal reminders paused"], confirmLabel: "Suspend customer", tone: "danger", icon: "Ban", reasons: ["Non-payment", "Customer request", "Fraud or abuse", "Other"] })
+            .then(function (r) { if (r) CRM.toast.success("Suspended · " + r.reason); });
+        } else if (what === "toast-ok") CRM.toast.success("Customer created");
+        else if (what === "toast-err") CRM.toast.error("Couldn't reach the payment gateway");
+      });
+    });
+  </script>
+</body>
+</html>
